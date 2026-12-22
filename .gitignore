@@ -5,3 +5,5 @@
 xcuserdata/
 DerivedData/
 LocalShot.app
+dist/
+*.dmg

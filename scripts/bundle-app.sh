@@ -107,4 +107,7 @@ fi
 codesign --force "${SIGN_OPTIONS[@]}" --sign "$SIGN_IDENTITY" --identifier com.localshot.app "$APP_DIR"
 
 echo "Done: $APP_DIR"
-echo "Install: mkdir -p ~/Applications && rsync -a --delete \"$APP_DIR/\" ~/Applications/LocalShot.app/"
+# release.sh bundles into a staging folder that it deletes, so no install hint there.
+if [ "$APP_NAME" = "LocalShot.app" ]; then
+    echo "Install: mkdir -p ~/Applications && rsync -a --delete \"$APP_DIR/\" ~/Applications/LocalShot.app/"
+fi
