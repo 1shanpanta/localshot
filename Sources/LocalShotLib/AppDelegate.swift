@@ -23,21 +23,43 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     lazy var confirmDiscard: (_ title: String, _ message: String) -> Bool = { [unowned self] in
         runDiscardAlert(title: $0, message: $1)
     }
+    var runAlert: (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+    var activateApp: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
     var desktopFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
     lazy var presentSaveError: (Error) -> Void = { [unowned self] in runSaveFailureAlert($0) }
     var visibleFrame: (NSScreen) -> NSRect = { $0.visibleFrame }
     var isAppActive: () -> Bool = { NSApp.isActive }
+    /// The call that gives the focus to `app`.
+    var restorer: (NSRunningApplication) -> () -> Void = { app in { app.activate(options: []) } }
     /// The call that gives the focus back to the app in front, or nil if that is LocalShot.
-    var focusRestorer: () -> (() -> Void)? = {
-        guard let front = NSWorkspace.shared.frontmostApplication,
-              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
-        return { front.activate(options: []) }
+    lazy var focusRestorer: () -> (() -> Void)? = { [unowned self] in
+        guard let front = NSWorkspace.shared.frontmostApplication, !isLocalShot(front) else { return nil }
+        return restorer(front)
     }
-    /// For the app the user came from when the editor took the focus.
+    /// For the app the user used last before the editor closes.
     private var restoreFocus: (() -> Void)?
 
-    public override init() {
+    public override convenience init() {
+        self.init(activations: NSWorkspace.shared.notificationCenter)
+    }
+
+    /// `activations` posts the app switches. Tests pass their own center.
+    init(activations: NotificationCenter) {
         super.init()
+        activations.addObserver(
+            self, selector: #selector(appDidActivate(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+    }
+
+    private func isLocalShot(_ app: NSRunningApplication) -> Bool {
+        app.processIdentifier == ProcessInfo.processInfo.processIdentifier
+    }
+
+    @objc private func appDidActivate(_ notification: Notification) {
+        guard editorWindow != nil,
+              let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              !isLocalShot(app) else { return }
+        restoreFocus = restorer(app)
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -363,10 +385,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if existing.hasUnsavedAnnotations {
                 // Before the alert, so that the timer cannot run while it is open.
                 holdOverlay()
-                guard askToDiscard("Opening a new capture will discard them.") else {
-                    existing.makeKeyAndOrderFront(nil)
-                    return false
-                }
+                guard askToDiscard("Opening a new capture will discard them.") else { return false }
             }
             // Cleared first, so that windowWillClose does not give the focus away.
             editorWindow = nil
@@ -385,8 +404,17 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var isAskingToDiscard = false
 
     /// A second request while the alert is open is refused, so the user is asked once.
+    /// After a Cancel, the editor comes back to the front with key focus.
     private func askToDiscard(_ consequence: String) -> Bool {
-        askToDiscard(title: "Discard annotations?", "The editor has unsaved annotations. \(consequence)")
+        // Before the call, so that a refused request does not cover the open alert.
+        guard !isAskingToDiscard else { return false }
+        let discard = askToDiscard(
+            title: "Discard annotations?", "The editor has unsaved annotations. \(consequence)")
+        if !discard, let editor = editorWindow {
+            editor.makeKeyAndOrderFront(nil)
+            activateApp()
+        }
+        return discard
     }
 
     private func askToDiscard(title: String, _ message: String) -> Bool {
@@ -397,7 +425,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func runDiscardAlert(title: String, message: String) -> Bool {
-        NSApp.setActivationPolicy(.regular)
+        // Not with an editor open: on the switch back to .accessory, macOS can
+        // deactivate LocalShot and put the previous app over the editor.
+        let becomesRegular = editorWindow == nil
+        if becomesRegular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate(ignoringOtherApps: true)
 
         let alert = NSAlert()
@@ -406,9 +437,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Discard").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
-        let response = alert.runModal()
+        let response = runAlert(alert)
 
-        NSApp.setActivationPolicy(.accessory)
+        if becomesRegular { NSApp.setActivationPolicy(.accessory) }
         return response == .alertFirstButtonReturn
     }
 
