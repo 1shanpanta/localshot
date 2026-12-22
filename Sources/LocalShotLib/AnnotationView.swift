@@ -556,4 +556,11 @@ extension AnnotationView: NSTextFieldDelegate {
     public func controlTextDidChange(_ notification: Notification) {
         layoutTextField()
     }
+
+    /// Esc ends the text as Return does. The field editor gets the key, not the canvas.
+    public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        commitTextEditing()
+        return true
+    }
 }
