@@ -149,6 +149,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func capture(then handle: @escaping (NSImage, NSScreen) -> Void) {
         guard !isCaptureBlocked else { return }
         isCapturePending = true
+        // Before the delay, so the thumbnail has left the screen at the grab.
+        dismissOverlay()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self else { return }
             self.isCapturePending = false
