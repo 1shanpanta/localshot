@@ -104,6 +104,27 @@ final class TextToolTests: XCTestCase {
         XCTAssertIdentical(field.currentEditor(), editor)
     }
 
+    func testThePlaceholderShowsOnAWhiteImageInDarkMode() throws {
+        let white = makeImage(width: 400, height: 300) { ctx in
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+        }
+        let canvas = Canvas(image: white, size: NSSize(width: 400, height: 300))
+        canvas.window.appearance = NSAppearance(named: .darkAqua)
+        canvas.view.activeTool = .text
+        canvas.click(NSPoint(x: 100, y: 150))
+
+        let view = canvas.view
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let pixels = Pixels(try XCTUnwrap(rep.cgImage))
+        // The placeholder is half of the red text color, so its green falls well below white.
+        let reddish = (0..<pixels.height).reduce(0) { count, y in
+            count + (0..<pixels.width).filter { pixels.red($0, y) > 200 && pixels.green($0, y) < 220 }.count
+        }
+        XCTAssertGreaterThan(reddish, 50)
+    }
+
     func testTextInTheMiddleIsAtTheClick() throws {
         let size = NSSize(width: 400, height: 300)
         let bounds = try assertTextStaysPut(image: size, view: size, click: NSPoint(x: 100, y: 150))
