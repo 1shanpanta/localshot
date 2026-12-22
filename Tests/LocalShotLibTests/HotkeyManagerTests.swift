@@ -71,8 +71,13 @@ final class HotkeyManagerTests: XCTestCase {
             pressed, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
             MemoryLayout<EventHotKeyID>.size, &signatureAndID)
         SendEventToEventTarget(pressed, GetEventDispatcherTarget())
+        SendEventToEventTarget(pressed, GetEventDispatcherTarget())
 
-        XCTAssertEqual(fired, ["area"])
+        XCTAssertEqual(fired, ["area"], "a second press at once is dropped")
+
+        Thread.sleep(forTimeInterval: 0.6)
+        SendEventToEventTarget(pressed, GetEventDispatcherTarget())
+        XCTAssertEqual(fired, ["area", "area"], "a later press counts")
         withExtendedLifetime(manager) {}
     }
 }

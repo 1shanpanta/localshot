@@ -15,7 +15,7 @@ final class CaptureScaleTests: XCTestCase {
 
         var cropped: NSImage?
         let window = SelectionWindow(screenshot: screenshot, screen: screen, onSelected: { cropped = $0 }, onCancelled: {})
-        let view = try XCTUnwrap(window.contentView)
+        let view = try XCTUnwrap(window.firstResponder as? NSView)
         let event = { (type: NSEvent.EventType, x: CGFloat, y: CGFloat) in
             NSEvent.mouseEvent(
                 with: type, location: view.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [], timestamp: 0,
