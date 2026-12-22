@@ -3,11 +3,17 @@ import AppKit
 public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusBar: StatusBarController!
     private var hotkeyManager: HotkeyManager!
-    private var captureManager: ScreenCaptureManager!
+    private let captureManager = ScreenCaptureManager()
+    private var isCapturePending = false
     private var editorWindow: AnnotationWindow?
     private var selectionWindow: SelectionWindow?
     private var overlayWindow: QuickOverlayWindow?
     private var overlayAutoCloseWork: DispatchWorkItem?
+
+    // What the capture flow takes from the system. Tests replace these.
+    var hasScreenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
+    lazy var grabScreen: (NSScreen) -> NSImage? = captureManager.captureScreen
+    var presentSelection: (SelectionWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
 
     public override init() {
         super.init()
@@ -15,7 +21,6 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         DragFiles.sweep(DragFiles.folder)
-        captureManager = ScreenCaptureManager()
         hotkeyManager = HotkeyManager()
 
         statusBar = StatusBarController(
@@ -60,7 +65,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// and shows our own guidance dialog. Returns true if already granted.
     @discardableResult
     private func ensureScreenRecordingOrPrompt() -> Bool {
-        if CGPreflightScreenCaptureAccess() { return true }
+        if hasScreenAccess() { return true }
 
         // Triggers the system prompt the first time, no-op afterwards.
         CGRequestScreenCaptureAccess()
@@ -135,36 +140,45 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ?? NSScreen.screens[0]
     }
 
-    private func captureFullScreen() {
+    /// An open selection or alert must be finished first. A second overlay would
+    /// strand the first one, and an overlay over an alert gets no events.
+    private var isCaptureBlocked: Bool {
+        isCapturePending || selectionWindow != nil || NSApp.modalWindow != nil
+    }
+
+    private func capture(then handle: @escaping (NSImage, NSScreen) -> Void) {
+        guard !isCaptureBlocked else { return }
+        isCapturePending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self else { return }
+            self.isCapturePending = false
+            // An alert can open during the delay.
+            guard !self.isCaptureBlocked else { return }
             // Gate captures on the TCC permission so we don't silently save a
             // wallpaper-only image. If permission is missing we explicitly
             // guide the user instead of proceeding.
             guard self.ensureScreenRecordingOrPrompt() else { return }
             let screen = self.activeScreen()
 
-            guard let image = self.captureManager.captureScreen(screen) else {
+            guard let image = self.grabScreen(screen) else {
                 print("Capture returned nil")
                 self.promptScreenRecording()
                 return
             }
-            self.showOverlay(image: image, on: screen)
+            handle(image, screen)
         }
     }
 
-    private func captureArea() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+    func captureFullScreen() {
+        capture { [weak self] image, screen in
+            self?.showOverlay(image: image, on: screen)
+        }
+    }
+
+    func captureArea() {
+        capture { [weak self] fullImage, screen in
             guard let self else { return }
-            guard self.ensureScreenRecordingOrPrompt() else { return }
-            let screen = self.activeScreen()
-
-            guard let fullImage = self.captureManager.captureScreen(screen) else {
-                self.promptScreenRecording()
-                return
-            }
-
-            self.selectionWindow = SelectionWindow(
+            let window = SelectionWindow(
                 screenshot: fullImage,
                 screen: screen,
                 onSelected: { [weak self] croppedImage in
@@ -184,7 +198,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self?.selectionWindow = nil
                 }
             )
-            self.selectionWindow?.makeKeyAndOrderFront(nil)
+            self.selectionWindow = window
+            self.presentSelection(window)
         }
     }
 
