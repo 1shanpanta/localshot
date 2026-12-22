@@ -69,18 +69,18 @@ Base protocol for all drawable annotations.
 
 Enum with 10 cases. Each case carries metadata for toolbar rendering.
 
-| Case | label | shortcut | keyCode (UInt16) | drawIcon() |
-|---|---|---|---|---|
-| select | Select | V | — | Cursor arrow |
-| rectangle | Rectangle | R | — | Rect outline |
-| ellipse | Ellipse | E | — | Ellipse outline |
-| arrow | Arrow | A | — | Arrow shape |
-| line | Line | L | — | Diagonal line |
-| text | Text | T | — | "T" letter |
-| freehand | Freehand | P | — | Squiggle |
-| highlight | Highlight | H | — | Marker stroke |
-| blur | Blur | B | — | Grid/mosaic |
-| counter | Counter | N | — | Circled number |
+| Case | label | shortcut |
+|---|---|---|
+| select | Select | V |
+| rectangle | Rectangle | R |
+| ellipse | Ellipse | E |
+| arrow | Arrow | A |
+| line | Line | L |
+| text | Text | T |
+| freehand | Pencil | P |
+| highlight | Highlight | H |
+| blur | Blur | B |
+| counter | Counter | N |
 
 ---
 

@@ -37,7 +37,7 @@ Package.swift
 | `HotkeyManager.swift` | CGEventTap that consumes Cmd+Shift+S / Cmd+Shift+A globally |
 | `ScreenCaptureManager.swift` | CGWindowListCreateImage wrapper |
 | `SelectionWindow.swift` | Transparent fullscreen overlay, drag-to-select |
-| `AnnotationTool.swift` | Tool enum, icon drawing, shortcuts, colors |
+| `AnnotationTool.swift` | Tool enum, shortcuts, colors |
 | `Annotations.swift` | Annotation protocol + 9 concrete types |
 | `AnnotationView.swift` | Custom NSView: renders image + annotations, handles mouse |
 | `AnnotationWindow.swift` | Editor window with sidebar toolbar |
