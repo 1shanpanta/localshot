@@ -4,11 +4,12 @@ import AppKit
 public class AnnotationWindow: NSWindow {
     private let annotationView: AnnotationView
 
-    /// True if the user drew an annotation or has text in the open field.
-    /// AppDelegate checks this before silently replacing a visible editor.
-    public var hasUnsavedAnnotations: Bool {
-        !annotationView.annotations.isEmpty || annotationView.hasPendingText
-    }
+    /// True for annotations or typed text that no save or copy holds yet.
+    public var hasUnsavedAnnotations: Bool { annotationView.hasUnsavedChanges }
+
+    // What copy and save take from the system. Tests replace these.
+    var pasteboard = NSPasteboard.general
+    lazy var chooseSaveURL: (@escaping (URL?) -> Void) -> Void = { [unowned self] in runSavePanel($0) }
 
     private var toolButtons: [AnnotationToolType: NSButton] = [:]
     // Keyed by index into defaultColors, not NSColor — NSColor equality across
@@ -362,9 +363,9 @@ public class AnnotationWindow: NSWindow {
 
     @objc private func handleCopy() {
         guard let image = annotationView.exportImage() else { return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.writeObjects([image])
+        pasteboard.clearContents()
+        guard pasteboard.writeObjects([image]) else { return }
+        annotationView.markSaved(annotationView.revision)
 
         // Green flash feedback like CleanShot
         if let content = contentView {
@@ -383,20 +384,30 @@ public class AnnotationWindow: NSWindow {
 
     @objc private func saveAnnotatedImage() {
         guard let image = annotationView.exportImage() else { return }
+        let exported = annotationView.revision
 
+        chooseSaveURL { [weak self] url in
+            guard let url, let png = image.pngData() else { return }
+            do {
+                try png.write(to: url)
+                self?.annotationView.markSaved(exported)
+            } catch {
+                print("Save failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Calls `completion` with nil when the user cancels.
+    private func runSavePanel(_ completion: @escaping (URL?) -> Void) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = screenshotFilename()
         panel.canCreateDirectories = true
 
         panel.beginSheetModal(for: self) { response in
-            guard response == .OK, let url = panel.url,
-                  let png = image.pngData() else { return }
-            do {
-                try png.write(to: url)
-            } catch {
-                print("Save failed: \(error.localizedDescription)")
-            }
+            // An error alert cannot open while the save sheet is still attached.
+            panel.orderOut(nil)
+            completion(response == .OK ? panel.url : nil)
         }
     }
 
