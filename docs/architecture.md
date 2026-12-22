@@ -40,6 +40,7 @@ Package.swift
 | `AnnotationView.swift` | Custom NSView: renders image + annotations, handles mouse |
 | `AnnotationWindow.swift` | Editor window with sidebar toolbar |
 | `QuickOverlayWindow.swift` | Floating thumbnail with copy/annotate/save buttons |
+| `DragFiles.swift` | Temp PNG files of a thumbnail drag: write, delete, launch sweep |
 
 ## Permissions
 - **Screen Recording:** checked on launch via `CGPreflightScreenCaptureAccess()`, prompts via `CGRequestScreenCaptureAccess()`. Re-checked before each capture.

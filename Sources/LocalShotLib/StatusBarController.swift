@@ -158,7 +158,7 @@ public class StatusBarController {
         return image
     }
 
-    private static func drawCheckIcon() -> NSImage {
+    static func drawCheckIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         return NSImage(size: size, flipped: false) { rect in
             let ctx = NSGraphicsContext.current!.cgContext
@@ -169,8 +169,8 @@ public class StatusBarController {
 
             // Checkmark
             ctx.move(to: CGPoint(x: 4, y: 9))
-            ctx.addLine(to: CGPoint(x: 7.5, y: 13))
-            ctx.addLine(to: CGPoint(x: 14, y: 5))
+            ctx.addLine(to: CGPoint(x: 7.5, y: 5))
+            ctx.addLine(to: CGPoint(x: 14, y: 13))
             ctx.strokePath()
 
             return true
