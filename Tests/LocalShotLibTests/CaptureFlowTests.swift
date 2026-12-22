@@ -98,6 +98,29 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertEqual(grabs, 0)
     }
 
+    func testAFailedGrabWithAccessShowsItsOwnAlert() {
+        var permissionAlerts = 0
+        var failureAlerts = 0
+        app.grabScreen = { _ in nil }
+        app.presentPermissionAlert = { permissionAlerts += 1 }
+        app.presentCaptureFailureAlert = { [unowned self] in
+            failureAlerts += 1
+            guard failureAlerts == 1 else { return }
+            // A press while the alert is open is dropped.
+            DispatchQueue.main.async { self.app.captureFullScreen() }
+            wait()
+        }
+        app.captureFullScreen()
+        wait()
+        wait()
+        XCTAssertEqual(failureAlerts, 1)
+        XCTAssertEqual(permissionAlerts, 0)
+
+        app.captureArea()
+        wait()
+        XCTAssertEqual(failureAlerts, 2)
+    }
+
     func testNoCaptureWhileAnAlertIsOpen() {
         let alert = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
