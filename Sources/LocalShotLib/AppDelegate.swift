@@ -16,6 +16,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var hasScreenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
     var requestScreenAccess: () -> Void = { CGRequestScreenCaptureAccess() }
     lazy var presentPermissionAlert: () -> Void = { [unowned self] in promptScreenRecording() }
+    lazy var presentCaptureFailureAlert: () -> Void = { [unowned self] in runCaptureFailureAlert() }
     lazy var grabScreen: (NSScreen) -> NSImage? = captureManager.captureScreen
     var presentSelection: (SelectionWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
     /// True if the user chose to discard.
@@ -24,6 +25,16 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     var desktopFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
     lazy var presentSaveError: (Error) -> Void = { [unowned self] in runSaveFailureAlert($0) }
+    var visibleFrame: (NSScreen) -> NSRect = { $0.visibleFrame }
+    var isAppActive: () -> Bool = { NSApp.isActive }
+    /// The call that gives the focus back to the app in front, or nil if that is LocalShot.
+    var focusRestorer: () -> (() -> Void)? = {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        return { front.activate(options: []) }
+    }
+    /// For the app the user came from when the editor took the focus.
+    private var restoreFocus: (() -> Void)?
 
     public override init() {
         super.init()
@@ -55,9 +66,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         print("LocalShot running. Cmd+Shift+S (fullscreen), Cmd+Shift+A (area).")
 
-        // Trigger the system prompt on first launch. If later the user tries to
-        // capture and it still returns nil, captureFullScreen/captureArea will
-        // call promptScreenRecording() to guide them to System Settings.
+        // Trigger the system prompt on first launch. A capture without access
+        // later shows promptScreenRecording(), which leads to System Settings.
         if !CGPreflightScreenCaptureAccess() {
             print("Screen Recording: NOT granted — requesting")
             CGRequestScreenCaptureAccess()
@@ -68,8 +78,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Permission
 
-    /// True from the request for the guidance alert until the user closes it.
-    private var isPermissionAlertPending = false
+    /// True from the request for an alert about a capture until the user closes it.
+    private var isCaptureAlertPending = false
 
     /// Check Screen Recording TCC. If not granted, triggers the system prompt
     /// and shows our own guidance dialog. Returns true if already granted.
@@ -80,18 +90,32 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         requestScreenAccess()
 
         // Our alert explains the relaunch step that macOS's prompt glosses over.
-        requestPermissionAlert()
+        requestCaptureAlert(presentPermissionAlert)
         return false
     }
 
-    private func requestPermissionAlert() {
-        isPermissionAlertPending = true
+    private func requestCaptureAlert(_ present: @escaping () -> Void) {
+        isCaptureAlertPending = true
         // Not inside a main-queue block: the queue must drain while the alert is
         // open, so that presses made then are dropped and not stored for later.
         RunLoop.main.perform { [weak self] in
-            self?.presentPermissionAlert()
-            self?.isPermissionAlertPending = false
+            present()
+            self?.isCaptureAlertPending = false
         }
+    }
+
+    private func runCaptureFailureAlert() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        let alert = NSAlert()
+        alert.messageText = "LocalShot could not capture this display"
+        // Access can change while the app runs, so this does not rule out the permission.
+        alert.informativeText = "Try again. If it keeps failing, check LocalShot under Screen & System Audio Recording (Screen Recording on macOS 13 and 14) in System Settings, then reopen it."
+        alert.alertStyle = .warning
+        alert.runModal()
+
+        NSApp.setActivationPolicy(.accessory)
     }
 
     private func promptScreenRecording() {
@@ -102,11 +126,13 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let alert = NSAlert()
         alert.messageText = "Screen Recording Permission Required"
         alert.informativeText = """
-            LocalShot needs Screen Recording to capture windows — otherwise it only sees the wallpaper.
+            LocalShot needs Screen Recording to capture windows. Without it, it only sees the wallpaper.
 
             1. Click "Open Settings" below.
-            2. Enable LocalShot under Screen Recording. If it's already listed but toggled off (or present from an older build), remove it first, then relaunch LocalShot and re-grant.
+            2. Turn on LocalShot under Screen & System Audio Recording (Screen Recording on macOS 13 and 14).
             3. Quit LocalShot from the menu bar and reopen it. macOS only applies newly-granted Screen Recording permission on app restart.
+
+            If the switch is already on and captures still fail, remove LocalShot from the list, reopen it and turn it on again.
             """
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Open Settings")
@@ -158,11 +184,32 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// An open selection or alert must be finished first. A second overlay would
     /// strand the first one, and an overlay over an alert gets no events.
     private var isCaptureBlocked: Bool {
-        isCapturePending || isPermissionAlertPending || selectionWindow != nil || NSApp.modalWindow != nil
+        isCapturePending || isCaptureAlertPending || isReplaceAlertPending || isAskingToDiscard
+            || selectionWindow != nil || NSApp.modalWindow != nil
     }
+
+    /// True from a capture request until the alert about the kept thumbnail opens.
+    private var isReplaceAlertPending = false
 
     private func capture(then handle: @escaping (NSImage, NSScreen) -> Void) {
         guard !isCaptureBlocked else { return }
+        // A held thumbnail is the only copy of its capture.
+        guard isOverlayHeld, overlayWindow != nil else { return startCapture(then: handle) }
+        isReplaceAlertPending = true
+        // Not inside a main-queue block, as in requestCaptureAlert.
+        RunLoop.main.perform { [weak self] in
+            guard let self else { return }
+            self.isReplaceAlertPending = false
+            let restore = self.focusRestorer()
+            let discard = self.askToDiscard(
+                title: "Discard the screenshot?", "The screenshot in the thumbnail is not saved.")
+            // The alert activated LocalShot.
+            if self.isAppActive() { restore?() }
+            if discard { self.startCapture(then: handle) }
+        }
+    }
+
+    private func startCapture(then handle: @escaping (NSImage, NSScreen) -> Void) {
         isCapturePending = true
         // Before the delay, so the thumbnail has left the screen at the grab.
         dismissOverlay()
@@ -179,7 +226,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
             guard let image = self.grabScreen(screen) else {
                 print("Capture returned nil")
-                self.requestPermissionAlert()
+                self.requestCaptureAlert(self.presentCaptureFailureAlert)
                 return
             }
             handle(image, screen)
@@ -195,6 +242,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func captureArea() {
         capture { [weak self] fullImage, screen in
             guard let self else { return }
+            weak var opened: SelectionWindow?
             let window = SelectionWindow(
                 screenshot: fullImage,
                 screen: screen,
@@ -211,10 +259,13 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 },
                 onCancelled: { [weak self] in
-                    self?.selectionWindow?.close()
-                    self?.selectionWindow = nil
+                    // A late call from an older selection must not close a newer one.
+                    guard let self, let opened, self.selectionWindow === opened else { return }
+                    opened.close()
+                    self.selectionWindow = nil
                 }
             )
+            opened = window
             self.selectionWindow = window
             self.presentSelection(window)
         }
@@ -233,7 +284,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.dismissOverlay()
             },
             onAnnotate: { [weak self] in
-                self?.annotate(image)
+                self?.annotate(image, capturedOn: screen)
             },
             onSave: { [weak self] in
                 self?.quickSaveToDesktop(image: image)
@@ -269,10 +320,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         overlayAutoCloseWork = nil
     }
 
-    private func annotate(_ image: NSImage) {
-        let overlay = overlayWindow
-        // An alert can let a newer capture replace the thumbnail. That one must stay.
-        guard openEditor(with: image), overlayWindow === overlay else { return }
+    private func annotate(_ image: NSImage, capturedOn screen: NSScreen) {
+        // NSScreen.main is the display with the key window, which can be another one.
+        guard openEditor(with: image, on: overlayWindow?.screen ?? screen) else { return }
         dismissOverlay()
     }
 
@@ -298,9 +348,18 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Editor
 
     /// False if the user kept the current editor, so the new capture is not in use.
-    private func openEditor(with image: NSImage) -> Bool {
+    private func openEditor(with image: NSImage, on screen: NSScreen) -> Bool {
+        // Before an alert or the editor activates LocalShot.
+        if let restore = focusRestorer() { restoreFocus = restore }
         // A minimized editor is not visible, but it can still hold unsaved work.
         if let existing = editorWindow {
+            // A close during a save dialog would lose the capture with no file.
+            if existing.attachedSheet != nil {
+                holdOverlay()
+                existing.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                return false
+            }
             if existing.hasUnsavedAnnotations {
                 // Before the alert, so that the timer cannot run while it is open.
                 holdOverlay()
@@ -309,9 +368,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     return false
                 }
             }
+            // Cleared first, so that windowWillClose does not give the focus away.
+            editorWindow = nil
             existing.close()
         }
-        let window = AnnotationWindow(image: image)
+        let window = AnnotationWindow(image: image, visibleFrame: visibleFrame(screen))
         window.delegate = self
         editorWindow = window
         window.makeKeyAndOrderFront(nil)
@@ -381,6 +442,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let closing = notification.object as? AnnotationWindow,
            closing === editorWindow {
             editorWindow = nil
+            // An accessory app with no window stays active, so Cmd+V would go nowhere.
+            if isAppActive() { restoreFocus?() }
+            restoreFocus = nil
         }
     }
 
