@@ -277,6 +277,26 @@ public class AnnotationView: NSView, BlurImageProvider {
     public var onCopyRequest: (() -> Void)?
     public var onSaveRequest: (() -> Void)?
 
+    // The main menu sends these up the responder chain. The open text field answers
+    // the ones it knows before they get here.
+
+    @objc func saveDocument(_ sender: Any?) {
+        onSaveRequest?()
+    }
+
+    @objc func copy(_ sender: Any?) {
+        onCopyRequest?()
+    }
+
+    @objc func undo(_ sender: Any?) {
+        // A text view does not answer this action, so the typing undo is sent on here.
+        if let editor = textField?.currentEditor() as? NSTextView {
+            editor.undoManager?.undo()
+        } else {
+            undo()
+        }
+    }
+
     override public func keyDown(with event: NSEvent) {
         let hasCmd = event.modifierFlags.contains(.command)
 

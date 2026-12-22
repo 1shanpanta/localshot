@@ -31,6 +31,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         DragFiles.sweep(DragFiles.folder)
+        NSApp.mainMenu = MainMenu.build()
         hotkeyManager = HotkeyManager()
 
         statusBar = StatusBarController(
