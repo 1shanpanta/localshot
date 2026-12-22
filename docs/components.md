@@ -42,7 +42,10 @@ NSStatusItem in the macOS menu bar.
 |---|---|
 | Capture Full Screen | Cmd+Shift+S |
 | Capture Area | Cmd+Shift+A |
+| LocalShot version (disabled) | none |
 | Quit | — |
+
+The version item reads `CFBundleShortVersionString`. A binary without a bundle does not show it.
 
 ---
 
@@ -136,20 +139,19 @@ Custom NSView that renders the screenshot + all annotations.
 
 `AnnotationToolType` enum with 10 cases.
 
-| Tool | Label | Shortcut | keyCode | Description |
-|---|---|---|---|---|
-| select | Select | V | — | Select/move annotations |
-| rectangle | Rectangle | R | — | Draw rectangles |
-| ellipse | Ellipse | E | — | Draw ellipses |
-| arrow | Arrow | A | — | Draw arrows with arrowheads |
-| line | Line | L | — | Draw straight lines |
-| text | Text | T | — | Place editable text |
-| freehand | Freehand | P | — | Freehand pencil drawing |
-| highlight | Highlight | H | — | Semi-transparent highlight |
-| blur | Blur | B | — | Pixelated mosaic blur |
-| counter | Counter | N | — | Numbered circle badges |
+| Tool | Label | Shortcut | Description |
+|---|---|---|---|
+| select | Select | V | Select/move annotations |
+| rectangle | Rectangle | R | Draw rectangles |
+| ellipse | Ellipse | E | Draw ellipses |
+| arrow | Arrow | A | Draw arrows with arrowheads |
+| line | Line | L | Draw straight lines |
+| text | Text | T | Place editable text |
+| freehand | Pencil | P | Freehand pencil drawing |
+| highlight | Highlight | H | Semi-transparent highlight |
+| blur | Blur | B | Pixelated mosaic blur |
+| counter | Counter | N | Numbered circle badges |
 
-- Each case has `drawIcon()` for toolbar rendering
 - `defaultColors` — array of 8 default NSColor values
 
 ---
