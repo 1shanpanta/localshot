@@ -80,11 +80,17 @@ public class EllipseAnnotation: Annotation {
 
     public func hitTest(point: NSPoint) -> Bool {
         let r = bounds
-        let cx = r.midX, cy = r.midY
-        let rx = r.width / 2 + strokeWidth + 4
-        let ry = r.height / 2 + strokeWidth + 4
-        let dx = point.x - cx, dy = point.y - cy
-        return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1
+        let dx = point.x - r.midX, dy = point.y - r.midY
+        func inside(_ rx: CGFloat, _ ry: CGFloat) -> Bool {
+            (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1
+        }
+
+        let reach = strokeWidth + 4
+        guard inside(r.width / 2 + reach, r.height / 2 + reach) else { return false }
+        // Only the outline is drawn, so the middle belongs to what is under it. A small
+        // ellipse has no middle left, and a negative radius must not count as one.
+        let innerX = r.width / 2 - reach, innerY = r.height / 2 - reach
+        return innerX <= 0 || innerY <= 0 || !inside(innerX, innerY)
     }
 
     public func move(by delta: NSPoint) {
@@ -277,6 +283,9 @@ public class FreehandAnnotation: Annotation {
 
     public func draw(in ctx: CGContext, viewBounds: NSRect) {
         guard points.count > 1 else { return }
+        // The context is shared, and a round join would round every later rectangle.
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
         ctx.setStrokeColor(color.cgColor)
         ctx.setLineWidth(strokeWidth)
         ctx.setLineCap(.round)
@@ -444,6 +453,10 @@ public class BlurAnnotation: Annotation {
             g = CGFloat(ptr[offset + 1]) / 255.0
             b = CGFloat(ptr[offset + 2]) / 255.0
         }
+        // The bytes are in the color space of the capture, which is often wider than sRGB.
+        if let space = cgImage.colorSpace, space.model == .rgb {
+            return CGColor(colorSpace: space, components: [r, g, b, 1])
+        }
         return CGColor(red: r, green: g, blue: b, alpha: 1.0)
     }
 
@@ -484,6 +497,13 @@ public class CounterAnnotation: Annotation {
         self.color = color
     }
 
+    /// White, except on a badge so light that white would not show.
+    private var numberColor: NSColor {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return .white }
+        let luma = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+        return luma > 0.9 ? .black : .white
+    }
+
     public func draw(in ctx: CGContext, viewBounds: NSRect) {
         ctx.setFillColor(color.cgColor)
         ctx.fillEllipse(in: bounds)
@@ -493,7 +513,7 @@ public class CounterAnnotation: Annotation {
         let font = NSFont.systemFont(ofSize: 14, weight: .bold)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.white
+            .foregroundColor: numberColor
         ]
         let size = str.size(withAttributes: attrs)
         str.draw(
