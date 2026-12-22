@@ -24,6 +24,16 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     var desktopFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
     lazy var presentSaveError: (Error) -> Void = { [unowned self] in runSaveFailureAlert($0) }
+    var visibleFrame: (NSScreen) -> NSRect = { $0.visibleFrame }
+    var isAppActive: () -> Bool = { NSApp.isActive }
+    /// The call that gives the focus back to the app in front, or nil if that is LocalShot.
+    var focusRestorer: () -> (() -> Void)? = {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        return { front.activate(options: []) }
+    }
+    /// For the app the user came from when the editor took the focus.
+    private var restoreFocus: (() -> Void)?
 
     public override init() {
         super.init()
@@ -174,9 +184,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         RunLoop.main.perform { [weak self] in
             guard let self else { return }
             self.isReplaceAlertPending = false
-            guard self.askToDiscard(
-                title: "Discard the screenshot?", "The screenshot in the thumbnail is not saved.") else { return }
-            self.startCapture(then: handle)
+            let restore = self.focusRestorer()
+            let discard = self.askToDiscard(
+                title: "Discard the screenshot?", "The screenshot in the thumbnail is not saved.")
+            // The alert activated LocalShot.
+            if self.isAppActive() { restore?() }
+            if discard { self.startCapture(then: handle) }
         }
     }
 
@@ -255,7 +268,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.dismissOverlay()
             },
             onAnnotate: { [weak self] in
-                self?.annotate(image)
+                self?.annotate(image, capturedOn: screen)
             },
             onSave: { [weak self] in
                 self?.quickSaveToDesktop(image: image)
@@ -291,8 +304,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         overlayAutoCloseWork = nil
     }
 
-    private func annotate(_ image: NSImage) {
-        guard openEditor(with: image) else { return }
+    private func annotate(_ image: NSImage, capturedOn screen: NSScreen) {
+        // NSScreen.main is the display with the key window, which can be another one.
+        guard openEditor(with: image, on: overlayWindow?.screen ?? screen) else { return }
         dismissOverlay()
     }
 
@@ -318,9 +332,18 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Editor
 
     /// False if the user kept the current editor, so the new capture is not in use.
-    private func openEditor(with image: NSImage) -> Bool {
+    private func openEditor(with image: NSImage, on screen: NSScreen) -> Bool {
+        // Before an alert or the editor activates LocalShot.
+        if let restore = focusRestorer() { restoreFocus = restore }
         // A minimized editor is not visible, but it can still hold unsaved work.
         if let existing = editorWindow {
+            // A close during a save dialog would lose the capture with no file.
+            if existing.attachedSheet != nil {
+                holdOverlay()
+                existing.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                return false
+            }
             if existing.hasUnsavedAnnotations {
                 // Before the alert, so that the timer cannot run while it is open.
                 holdOverlay()
@@ -329,9 +352,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     return false
                 }
             }
+            // Cleared first, so that windowWillClose does not give the focus away.
+            editorWindow = nil
             existing.close()
         }
-        let window = AnnotationWindow(image: image)
+        let window = AnnotationWindow(image: image, visibleFrame: visibleFrame(screen))
         window.delegate = self
         editorWindow = window
         window.makeKeyAndOrderFront(nil)
@@ -401,6 +426,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let closing = notification.object as? AnnotationWindow,
            closing === editorWindow {
             editorWindow = nil
+            // An accessory app with no window stays active, so Cmd+V would go nowhere.
+            if isAppActive() { restoreFocus?() }
+            restoreFocus = nil
         }
     }
 

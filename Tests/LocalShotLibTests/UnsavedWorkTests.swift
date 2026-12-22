@@ -7,6 +7,9 @@ final class UnsavedWorkTests: XCTestCase {
     private var app: AppDelegate!
     private var asked: [String] = []
     private var discard = false
+    /// The app in front, or nil for LocalShot itself.
+    private var frontApp: String?
+    private var returnedTo: [String] = []
 
     override func setUp() {
         _ = NSApplication.shared
@@ -18,6 +21,13 @@ final class UnsavedWorkTests: XCTestCase {
         app.confirmDiscard = { [unowned self] _, message in
             asked.append(message)
             return discard
+        }
+        frontApp = "Slack"
+        returnedTo = []
+        app.isAppActive = { true }
+        app.focusRestorer = { [unowned self] in
+            guard let name = frontApp else { return nil }
+            return { [unowned self] in returnedTo.append(name) }
         }
     }
 
@@ -342,6 +352,66 @@ final class UnsavedWorkTests: XCTestCase {
         XCTAssertFalse(isOnScreen(overlay))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: app.desktopFolder.path).count, 1)
         XCTAssertEqual(errors, 1)
+    }
+
+    func testAnnotateKeepsAnEditorThatHasAnOpenSaveDialog() throws {
+        let editor = try openEditor()
+        let sheet = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 50),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        editor.beginSheet(sheet)
+        defer { editor.endSheet(sheet) }
+        app.overlayLifetime = 0.2
+        let overlay = try capture()
+
+        try press("Annotate", in: overlay)
+        wait()
+        XCTAssertTrue(app.editorWindow === editor)
+        XCTAssertTrue(editor.isVisible)
+        XCTAssertTrue(isOnScreen(overlay), "the new capture stays")
+        XCTAssertEqual(asked, [])
+    }
+
+    func testClosingTheEditorReturnsToTheAppTheUserCameFrom() throws {
+        _ = try openEditor()
+        // The user is in the editor when the next one replaces it.
+        frontApp = nil
+        let second = try openEditor()
+        XCTAssertEqual(returnedTo, [], "a replaced editor keeps the focus")
+
+        second.performClose(nil)
+        XCTAssertEqual(returnedTo, ["Slack"])
+    }
+
+    func testClosingTheEditorInTheBackgroundLeavesTheFocusAlone() throws {
+        let editor = try openEditor()
+        app.isAppActive = { false }
+        editor.performClose(nil)
+        XCTAssertEqual(returnedTo, [])
+    }
+
+    func testTheReplaceAlertReturnsTheFocus() throws {
+        _ = try keptThumbnail()
+        app.captureFullScreen()
+        wait()
+        XCTAssertEqual(returnedTo, ["Slack"])
+    }
+
+    func testTheEditorOpensOnTheDisplayOfTheThumbnail() throws {
+        let overlay = try capture()
+        // A stand-in for a second display: the left part of the real one.
+        let other = try XCTUnwrap(NSScreen.main).visibleFrame
+        let frame = NSRect(x: other.minX, y: other.minY, width: 700, height: other.height)
+        var asked: [NSScreen] = []
+        app.visibleFrame = {
+            asked.append($0)
+            return frame
+        }
+        let display = try XCTUnwrap(overlay.screen)
+        try press("Annotate", in: overlay)
+        XCTAssertEqual(asked, [display])
+        XCTAssertEqual(try XCTUnwrap(app.editorWindow).frame.midX, frame.midX, accuracy: 1)
     }
 
     func testAnImageThatCannotBeEncodedIsAnError() {
