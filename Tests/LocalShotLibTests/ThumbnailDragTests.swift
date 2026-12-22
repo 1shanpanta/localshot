@@ -91,6 +91,51 @@ final class ThumbnailDragTests: XCTestCase {
         XCTAssertFalse(overlay.isVisible)
     }
 
+    /// A P3 Retina capture, so a lost scale or color profile shows.
+    func testTheDraggedFileIsTheCaptureAtItsPixelSizeAndDPI() throws {
+        let p3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let capture200x100 = makeImage(width: 401, height: 201, scale: 2, space: p3) { ctx in
+            ctx.setFillColor(CGColor(colorSpace: p3, components: [1, 0, 0, 1])!)
+            ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 50))
+        }
+        app.grabScreen = { _ in capture200x100 }
+        let overlay = try capture()
+        let view = try startDrag(in: overlay)
+        let file = try XCTUnwrap(view.dragFile)
+        defer { view.dragEnded(at: elsewhere(than: overlay), operation: []) }
+
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: try Data(contentsOf: file)))
+        XCTAssertEqual(rep.pixelsWide, 401)
+        XCTAssertEqual(rep.pixelsHigh, 201)
+        XCTAssertEqual(rep.size.width, 200.5, accuracy: 0.1)
+        XCTAssertEqual(rep.size.height, 100.5, accuracy: 0.1)
+        XCTAssertEqual(rep.colorSpace.cgColorSpace?.name, p3.name)
+        XCTAssertFalse(Pixels(try XCTUnwrap(rep.cgImage)).differs(from: Pixels(capture200x100)))
+    }
+
+    /// The file must come from the earlier encode, not from a new one when the drag starts.
+    func testTheDragWritesThePNGThatWasEncodedForTheThumbnail() throws {
+        let overlay = try capture()
+        let view = try thumbnail(in: overlay)
+        view.png = EncodedPNG(makeImage(width: 7, height: 5))
+        _ = try startDrag(in: overlay)
+        let file = try XCTUnwrap(view.dragFile)
+        defer { view.dragEnded(at: elsewhere(than: overlay), operation: []) }
+
+        XCTAssertEqual(NSBitmapImageRep(data: try Data(contentsOf: file))?.pixelsWide, 7)
+    }
+
+    func testAClosedThumbnailLetsGoOfItsPNG() throws {
+        let overlay = try capture()
+        let view = try thumbnail(in: overlay)
+        weak var png: EncodedPNG?
+        png = view.png
+        XCTAssertNotNil(png?.data)
+
+        overlay.close()
+        XCTAssertNil(png)
+    }
+
     func testAHeldThumbnailDoesNotTimeOutAfterADrag() throws {
         app.presentSaveError = { _ in }
         app.desktopFolder = FileManager.default.temporaryDirectory
