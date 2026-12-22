@@ -444,6 +444,10 @@ public class BlurAnnotation: Annotation {
             g = CGFloat(ptr[offset + 1]) / 255.0
             b = CGFloat(ptr[offset + 2]) / 255.0
         }
+        // The bytes are in the color space of the capture, which is often wider than sRGB.
+        if let space = cgImage.colorSpace, space.model == .rgb {
+            return CGColor(colorSpace: space, components: [r, g, b, 1])
+        }
         return CGColor(red: r, green: g, blue: b, alpha: 1.0)
     }
 

@@ -11,6 +11,30 @@ final class DrawingTests: XCTestCase {
         canvas = Canvas(image: makeImage(width: 300, height: 200), size: size)
     }
 
+    func testBlurKeepsTheColorsOfAWideGamutCapture() throws {
+        let p3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let flat = try XCTUnwrap(CGColor(colorSpace: p3, components: [1, 0.2, 0.1, 1]))
+        canvas = Canvas(image: makeImage(width: 300, height: 200, space: p3) { ctx in
+            ctx.setFillColor(flat)
+            ctx.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+        }, size: size)
+        canvas.view.activeTool = .blur
+        canvas.drag(NSPoint(x: 100, y: 50), NSPoint(x: 200, y: 150))
+
+        // Flat content looks the same inside and outside the blur. The raw bytes are
+        // compared, so no conversion hides a difference.
+        let exported = try XCTUnwrap(canvas.view.exportImage()?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        func components(_ x: Int, _ y: Int) throws -> [Int] {
+            let data = try XCTUnwrap(exported.dataProvider?.data)
+            let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+            let offset = y * exported.bytesPerRow + x * 4
+            return (0..<4).map { Int(bytes[offset + $0]) }
+        }
+        for (inside, outside) in zip(try components(150, 100), try components(20, 20)) {
+            XCTAssertEqual(inside, outside, accuracy: 2)
+        }
+    }
+
     func testEveryBadgeColorHasAReadableNumber() throws {
         for (color, name) in zip(defaultColors, defaultColorNames) {
             canvas.view.clearAll()
