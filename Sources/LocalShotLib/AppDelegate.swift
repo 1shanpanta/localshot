@@ -22,6 +22,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     lazy var confirmDiscard: (_ title: String, _ message: String) -> Bool = { [unowned self] in
         runDiscardAlert(title: $0, message: $1)
     }
+    var desktopFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+    lazy var presentSaveError: (Error) -> Void = { [unowned self] in runSaveFailureAlert($0) }
 
     public override init() {
         super.init()
@@ -234,7 +236,6 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             onSave: { [weak self] in
                 self?.quickSaveToDesktop(image: image)
-                self?.dismissOverlay()
             },
             onClose: { [weak self] in
                 self?.dismissOverlay()
@@ -388,20 +389,26 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects([image])
-        statusBar.flashCopied()
+        statusBar?.flashCopied()
     }
 
     private func quickSaveToDesktop(image: NSImage) {
-        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
-        let url = desktop.appendingPathComponent(screenshotFilename())
-
-        guard let png = image.pngData() else { return }
         do {
-            try png.write(to: url)
-            statusBar.flashSaved()
+            try writePNG(image, to: desktopFolder.appendingPathComponent(screenshotFilename()))
+            statusBar?.flashSaved()
+            dismissOverlay()
         } catch {
-            print("Save failed: \(error.localizedDescription)")
+            // The thumbnail holds the only copy of the capture.
+            holdOverlay()
+            presentSaveError(error)
         }
+    }
+
+    private func runSaveFailureAlert(_ error: Error) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        saveFailureAlert(error).runModal()
+        NSApp.setActivationPolicy(.accessory)
     }
 }
 
@@ -412,6 +419,23 @@ func screenshotFilename(for date: Date = Date(), formatter: DateFormatter = Date
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
     return "LocalShot \(formatter.string(from: date)).png"
+}
+
+private struct EncodingFailure: LocalizedError {
+    var errorDescription: String? { "The image could not be encoded as PNG." }
+}
+
+func writePNG(_ image: NSImage, to url: URL) throws {
+    guard let png = image.pngData() else { throw EncodingFailure() }
+    try png.write(to: url)
+}
+
+func saveFailureAlert(_ error: Error) -> NSAlert {
+    let alert = NSAlert()
+    alert.messageText = "LocalShot could not save the screenshot"
+    alert.informativeText = error.localizedDescription
+    alert.alertStyle = .warning
+    return alert
 }
 
 extension NSImage {

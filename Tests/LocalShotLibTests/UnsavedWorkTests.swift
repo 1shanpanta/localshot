@@ -230,6 +230,49 @@ final class UnsavedWorkTests: XCTestCase {
         XCTAssertEqual(asked, ["The screenshot in the thumbnail is not saved."])
     }
 
+    private var missingFolder: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("no-such-folder-\(UUID().uuidString)")
+    }
+
+    func testAFailedEditorSaveShowsAnErrorAndStaysUnsaved() throws {
+        let editor = try annotatedEditor()
+        var errors = 0
+        editor.presentSaveError = { _ in errors += 1 }
+        let url = missingFolder.appendingPathComponent("a.png")
+        editor.chooseSaveURL = { $0(url) }
+        try canvas(of: editor).onSaveRequest?()
+        XCTAssertEqual(errors, 1)
+        XCTAssertTrue(editor.hasUnsavedAnnotations)
+    }
+
+    func testAFailedSaveToDesktopKeepsTheThumbnail() throws {
+        var errors = 0
+        app.presentSaveError = { _ in errors += 1 }
+        app.desktopFolder = missingFolder
+        app.overlayLifetime = 0.2
+        let overlay = try capture()
+
+        try press("Save", in: overlay)
+        (overlay as? QuickOverlayWindow)?.onHoverChanged?(false)
+        wait()
+        XCTAssertEqual(errors, 1)
+        XCTAssertTrue(isOnScreen(overlay))
+        XCTAssertEqual(quitReply, .terminateCancel)
+
+        app.desktopFolder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("desktop-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: app.desktopFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: app.desktopFolder) }
+        try press("Save", in: overlay)
+        XCTAssertFalse(isOnScreen(overlay))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: app.desktopFolder.path).count, 1)
+        XCTAssertEqual(errors, 1)
+    }
+
+    func testAnImageThatCannotBeEncodedIsAnError() {
+        XCTAssertThrowsError(try writePNG(NSImage(size: NSSize(width: 1, height: 1)), to: missingFolder))
+    }
+
     func testAMinimizedEditorIsNotReplacedWithoutAsking() throws {
         let editor = try annotatedEditor()
         editor.miniaturize(nil)
