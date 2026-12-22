@@ -31,10 +31,18 @@ final class UnsavedWorkTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
     }
 
+    /// Returns as soon as the thumbnail is up, so that a short lifetime has not yet run out.
     private func capture() throws -> NSWindow {
+        func overlays() -> [NSWindow] { NSApp.windows.filter { $0 is QuickOverlayWindow && $0.isVisible } }
+        let old = overlays()
         app.captureFullScreen()
-        wait()
-        return try XCTUnwrap(NSApp.windows.last { $0 is QuickOverlayWindow && $0.isVisible })
+        let deadline = Date().addingTimeInterval(3)
+        var new: NSWindow?
+        while new == nil && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            new = overlays().first { !old.contains($0) }
+        }
+        return try XCTUnwrap(new)
     }
 
     private func press(_ title: String, in overlay: NSWindow) throws {
@@ -153,6 +161,73 @@ final class UnsavedWorkTests: XCTestCase {
         XCTAssertTrue(editor.hasUnsavedAnnotations)
         view.undo()
         XCTAssertFalse(editor.hasUnsavedAnnotations)
+    }
+
+    private func isOnScreen(_ overlay: NSWindow) -> Bool { overlay.isVisible }
+
+    func testCancelKeepsTheNewCaptureAlsoPastItsLifetime() throws {
+        let editor = try annotatedEditor()
+        app.overlayLifetime = 0.2
+        let overlay = try capture()
+
+        try press("Annotate", in: overlay)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertTrue(app.editorWindow === editor)
+        (overlay as? QuickOverlayWindow)?.onHoverChanged?(false)
+        wait()
+        XCTAssertTrue(isOnScreen(overlay))
+
+        discard = true
+        try press("Annotate", in: overlay)
+        XCTAssertFalse(app.editorWindow === editor)
+        XCTAssertFalse(isOnScreen(overlay))
+    }
+
+    func testTheThumbnailStaysWhileTheDiscardAlertIsOpen() throws {
+        _ = try annotatedEditor()
+        app.overlayLifetime = 0.8
+        let overlay = try capture()
+        var visibleDuringAlert = false
+        app.confirmDiscard = { [unowned self] _, _ in
+            (overlay as? QuickOverlayWindow)?.onHoverChanged?(false)
+            wait()
+            wait()
+            visibleDuringAlert = isOnScreen(overlay)
+            return false
+        }
+        try press("Annotate", in: overlay)
+        XCTAssertTrue(visibleDuringAlert)
+    }
+
+    func testDiscardDoesNotCloseANewerThumbnail() throws {
+        _ = try annotatedEditor()
+        let old = try capture()
+        var newer: NSWindow?
+        app.confirmDiscard = { [unowned self] _, _ in
+            newer = try? capture()
+            return true
+        }
+        try press("Annotate", in: old)
+        XCTAssertFalse(newer === old)
+        XCTAssertTrue(try XCTUnwrap(newer).isVisible)
+    }
+
+    func testAnUntouchedThumbnailStillTimesOut() throws {
+        app.overlayLifetime = 0.2
+        let overlay = try capture()
+        wait()
+        XCTAssertFalse(isOnScreen(overlay))
+        XCTAssertEqual(quitReply, .terminateNow)
+    }
+
+    func testQuitAsksAboutAKeptCaptureOnce() throws {
+        let editor = try annotatedEditor()
+        try press("Annotate", in: try capture())
+        try canvas(of: editor).onCopyRequest?()
+        asked = []
+
+        XCTAssertEqual(quitReply, .terminateCancel)
+        XCTAssertEqual(asked, ["The screenshot in the thumbnail is not saved."])
     }
 
     func testAMinimizedEditorIsNotReplacedWithoutAsking() throws {

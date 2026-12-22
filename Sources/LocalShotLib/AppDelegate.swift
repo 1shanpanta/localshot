@@ -9,6 +9,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var selectionWindow: SelectionWindow?
     private var overlayWindow: QuickOverlayWindow?
     private var overlayAutoCloseWork: DispatchWorkItem?
+    private var isOverlayHeld = false
+    var overlayLifetime: TimeInterval = 5
 
     // What the capture flow takes from the system. Tests replace these.
     var hasScreenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
@@ -228,8 +230,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.dismissOverlay()
             },
             onAnnotate: { [weak self] in
-                self?.openEditor(with: image)
-                self?.dismissOverlay()
+                self?.annotate(image)
             },
             onSave: { [weak self] in
                 self?.quickSaveToDesktop(image: image)
@@ -239,6 +240,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.dismissOverlay()
             }
         )
+        isOverlayHeld = false
         overlayWindow?.onHoverChanged = { [weak self] hovering in
             self?.handleOverlayHover(hovering: hovering)
         }
@@ -250,11 +252,26 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func scheduleOverlayAutoClose() {
         overlayAutoCloseWork?.cancel()
+        guard !isOverlayHeld else { return }
         let work = DispatchWorkItem { [weak self] in
             self?.dismissOverlay()
         }
         overlayAutoCloseWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + overlayLifetime, execute: work)
+    }
+
+    /// After an alert about this capture, the thumbnail stays until the user acts on it.
+    private func holdOverlay() {
+        isOverlayHeld = true
+        overlayAutoCloseWork?.cancel()
+        overlayAutoCloseWork = nil
+    }
+
+    private func annotate(_ image: NSImage) {
+        let overlay = overlayWindow
+        // An alert can let a newer capture replace the thumbnail. That one must stay.
+        guard openEditor(with: image), overlayWindow === overlay else { return }
+        dismissOverlay()
     }
 
     private func handleOverlayHover(hovering: Bool) {
@@ -278,13 +295,17 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Editor
 
-    private func openEditor(with image: NSImage) {
+    /// False if the user kept the current editor, so the new capture is not in use.
+    private func openEditor(with image: NSImage) -> Bool {
         // A minimized editor is not visible, but it can still hold unsaved work.
         if let existing = editorWindow {
-            if existing.hasUnsavedAnnotations,
-               !askToDiscard("Opening a new capture will discard them.") {
-                existing.makeKeyAndOrderFront(nil)
-                return
+            if existing.hasUnsavedAnnotations {
+                // Before the alert, so that the timer cannot run while it is open.
+                holdOverlay()
+                guard askToDiscard("Opening a new capture will discard them.") else {
+                    existing.makeKeyAndOrderFront(nil)
+                    return false
+                }
             }
             existing.close()
         }
@@ -293,6 +314,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editorWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        return true
     }
 
     // MARK: - Unsaved Work
@@ -301,10 +323,14 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// A second request while the alert is open is refused, so the user is asked once.
     private func askToDiscard(_ consequence: String) -> Bool {
+        askToDiscard(title: "Discard annotations?", "The editor has unsaved annotations. \(consequence)")
+    }
+
+    private func askToDiscard(title: String, _ message: String) -> Bool {
         guard !isAskingToDiscard else { return false }
         isAskingToDiscard = true
         defer { isAskingToDiscard = false }
-        return confirmDiscard("Discard annotations?", "The editor has unsaved annotations. \(consequence)")
+        return confirmDiscard(title, message)
     }
 
     private func runDiscardAlert(title: String, message: String) -> Bool {
@@ -329,8 +355,21 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard editorWindow?.hasUnsavedAnnotations == true else { return .terminateNow }
-        return askToDiscard("Quitting will discard them.") ? .terminateNow : .terminateCancel
+        let annotated = editorWindow?.hasUnsavedAnnotations == true
+        // A held thumbnail is a capture that the app promised to keep.
+        let held = isOverlayHeld && overlayWindow != nil
+        switch (annotated, held) {
+        case (false, false):
+            return .terminateNow
+        case (true, false):
+            return askToDiscard("Quitting will discard them.") ? .terminateNow : .terminateCancel
+        case (false, true):
+            return askToDiscard(title: "Discard the screenshot?", "The screenshot in the thumbnail is not saved.")
+                ? .terminateNow : .terminateCancel
+        case (true, true):
+            return askToDiscard("Quitting will discard them and the screenshot in the thumbnail.")
+                ? .terminateNow : .terminateCancel
+        }
     }
 
     // Release the editor window (and its potentially-large screenshot) as soon
