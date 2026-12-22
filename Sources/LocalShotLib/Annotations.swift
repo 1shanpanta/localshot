@@ -364,6 +364,10 @@ public class BlurAnnotation: Annotation {
         let rect = bounds
         guard rect.width > 1 && rect.height > 1 else { return }
 
+        // With antialiasing, two blocks that share a pixel leave some of the original visible in it.
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+
         // Try to pixelate from actual image data
         if let provider = sourceImageProvider,
            let image = provider.imageForBlur,
@@ -377,16 +381,17 @@ public class BlurAnnotation: Annotation {
                     let sampleX = x + w / 2
                     let sampleY = y + h / 2
 
-                    // Map view coords to image pixel coords
+                    // Map view coords to image pixel coords. A block that hangs over the edge
+                    // samples the nearest pixel of the image.
                     let imgX = Int((sampleX - imageRect.minX) / imageRect.width * CGFloat(cgImage.width))
                     let imgY = Int((1.0 - (sampleY - imageRect.minY) / imageRect.height) * CGFloat(cgImage.height))
 
-                    if imgX >= 0 && imgX < cgImage.width && imgY >= 0 && imgY < cgImage.height,
-                       let pixelColor = samplePixel(cgImage: cgImage, x: imgX, y: imgY) {
-                        ctx.setFillColor(pixelColor)
-                    } else {
-                        ctx.setFillColor(NSColor(white: 0.5, alpha: 0.85).cgColor)
-                    }
+                    let pixelColor = samplePixel(
+                        cgImage: cgImage,
+                        x: min(max(imgX, 0), cgImage.width - 1),
+                        y: min(max(imgY, 0), cgImage.height - 1)
+                    )
+                    ctx.setFillColor(pixelColor ?? NSColor.gray.cgColor)
                     ctx.fill(CGRect(x: x, y: y, width: w, height: h))
                 }
             }
@@ -396,7 +401,7 @@ public class BlurAnnotation: Annotation {
                 for x in stride(from: rect.minX, to: rect.maxX, by: blockSize) {
                     let seed = (Int(x) * 73 + Int(y) * 137) & 0xFF
                     let gray = 0.4 + CGFloat(seed) / 255.0 * 0.35
-                    ctx.setFillColor(NSColor(white: gray, alpha: 0.85).cgColor)
+                    ctx.setFillColor(NSColor(white: gray, alpha: 1).cgColor)
                     let w = min(blockSize, rect.maxX - x)
                     let h = min(blockSize, rect.maxY - y)
                     ctx.fill(CGRect(x: x, y: y, width: w, height: h))
@@ -404,6 +409,7 @@ public class BlurAnnotation: Annotation {
             }
         }
 
+        ctx.restoreGState()
         if isSelected { drawSelectionHandles(ctx: ctx, rect: bounds) }
     }
 
