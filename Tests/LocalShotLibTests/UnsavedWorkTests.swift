@@ -5,6 +5,7 @@ import XCTest
 /// Drives the real overlay and editor. Alerts, the save panel and the pasteboard are replaced.
 final class UnsavedWorkTests: XCTestCase {
     private var app: AppDelegate!
+    private var activations: NotificationCenter!
     private var asked: [String] = []
     private var discard = false
     /// The app in front, or nil for LocalShot itself.
@@ -15,7 +16,9 @@ final class UnsavedWorkTests: XCTestCase {
         _ = NSApplication.shared
         asked = []
         discard = false
-        app = AppDelegate()
+        // A private center, so that a real app switch during a test changes nothing.
+        activations = NotificationCenter()
+        app = AppDelegate(activations: activations)
         app.hasScreenAccess = { true }
         app.grabScreen = { _ in makeImage(width: 200, height: 100) }
         app.confirmDiscard = { [unowned self] _, message in
@@ -437,6 +440,29 @@ final class UnsavedWorkTests: XCTestCase {
 
         second.performClose(nil)
         XCTAssertEqual(returnedTo, ["Slack"])
+    }
+
+    func testClosingTheEditorReturnsToTheAppTheUserUsedLast() throws {
+        let others = NSWorkspace.shared.runningApplications.filter {
+            $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        }
+        try XCTSkipIf(others.count < 2, "needs two other running apps")
+        func activate(_ running: NSRunningApplication) {
+            activations.post(
+                name: NSWorkspace.didActivateApplicationNotification, object: nil,
+                userInfo: [NSWorkspace.applicationUserInfoKey: running])
+        }
+        app.restorer = { [unowned self] running in
+            { [unowned self] in returnedTo.append("pid \(running.processIdentifier)") }
+        }
+        let editor = try openEditor()
+        activate(others[0])
+        activate(others[1])
+        // The user comes back to the editor.
+        activate(.current)
+
+        editor.performClose(nil)
+        XCTAssertEqual(returnedTo, ["pid \(others[1].processIdentifier)"])
     }
 
     func testClosingTheEditorInTheBackgroundLeavesTheFocusAlone() throws {

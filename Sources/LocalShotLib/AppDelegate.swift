@@ -29,17 +29,37 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     lazy var presentSaveError: (Error) -> Void = { [unowned self] in runSaveFailureAlert($0) }
     var visibleFrame: (NSScreen) -> NSRect = { $0.visibleFrame }
     var isAppActive: () -> Bool = { NSApp.isActive }
+    /// The call that gives the focus to `app`.
+    var restorer: (NSRunningApplication) -> () -> Void = { app in { app.activate(options: []) } }
     /// The call that gives the focus back to the app in front, or nil if that is LocalShot.
-    var focusRestorer: () -> (() -> Void)? = {
-        guard let front = NSWorkspace.shared.frontmostApplication,
-              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
-        return { front.activate(options: []) }
+    lazy var focusRestorer: () -> (() -> Void)? = { [unowned self] in
+        guard let front = NSWorkspace.shared.frontmostApplication, !isLocalShot(front) else { return nil }
+        return restorer(front)
     }
-    /// For the app the user came from when the editor took the focus.
+    /// For the app the user used last before the editor closes.
     private var restoreFocus: (() -> Void)?
 
-    public override init() {
+    public override convenience init() {
+        self.init(activations: NSWorkspace.shared.notificationCenter)
+    }
+
+    /// `activations` posts the app switches. Tests pass their own center.
+    init(activations: NotificationCenter) {
         super.init()
+        activations.addObserver(
+            self, selector: #selector(appDidActivate(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+    }
+
+    private func isLocalShot(_ app: NSRunningApplication) -> Bool {
+        app.processIdentifier == ProcessInfo.processInfo.processIdentifier
+    }
+
+    @objc private func appDidActivate(_ notification: Notification) {
+        guard editorWindow != nil,
+              let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              !isLocalShot(app) else { return }
+        restoreFocus = restorer(app)
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
