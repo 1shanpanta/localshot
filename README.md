@@ -167,7 +167,7 @@ See `docs/architecture.md`, `docs/components.md`, `docs/data-model.md` for deep 
 
 ## Contributing
 
-Issues and pull requests welcome. Keep changes focused; see `CLAUDE.md` style guidance if you're running agents on the codebase.
+Issues and pull requests welcome. Keep changes focused.
 
 ## License
 
