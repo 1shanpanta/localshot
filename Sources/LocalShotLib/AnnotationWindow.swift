@@ -90,6 +90,11 @@ public class AnnotationWindow: NSWindow {
 
         self.contentView = contentView
         updateToolSelection()
+        updateColorSelection()
+        updateStrokeSelection()
+
+        // Tool keys and Escape change the tool in the canvas.
+        annotationView.onAnnotationsChanged = { [weak self] in self?.updateToolSelection() }
 
         // Wire up keyboard shortcut callbacks
         annotationView.onCopyRequest = { [weak self] in self?.handleCopy() }
@@ -443,7 +448,11 @@ public class AnnotationWindow: NSWindow {
         for (idx, btn) in colorButtons {
             let isSelected = (idx == selectedIdx)
             btn.layer?.borderWidth = isSelected ? 2 : 0
-            btn.layer?.borderColor = NSColor.white.cgColor
+            // A white ring does not show on the white swatch.
+            let ring = defaultColors[idx] == NSColor.white
+                ? NSColor(red: 0.29, green: 0.62, blue: 1.0, alpha: 1)
+                : .white
+            btn.layer?.borderColor = ring.cgColor
         }
     }
 
