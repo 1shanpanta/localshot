@@ -3,6 +3,10 @@ import AppKit
 /// Main editor window with annotation canvas + sidebar toolbar
 public class AnnotationWindow: NSWindow {
     private let annotationView: AnnotationView
+    /// Below the first height the sidebar draws shorter tool rows. The second fits
+    /// 530 pt of visible screen with the title bar.
+    private static let fullSidebarH: CGFloat = 556
+    private static let compactSidebarH: CGFloat = 496
 
     /// True for annotations or typed text that no save or copy holds yet.
     public var hasUnsavedAnnotations: Bool { annotationView.hasUnsavedChanges }
@@ -36,14 +40,13 @@ public class AnnotationWindow: NSWindow {
         let titleBarH = NSWindow.frameRect(forContentRect: .zero, styleMask: style).height
 
         // The sidebar stacks tools, colors and strokes down from the top and pins the
-        // action buttons to the bottom. Below 556 the stroke row meets the buttons.
+        // action buttons to the bottom. Below the minimum the stroke row meets the buttons.
         let minCanvasW: CGFloat = 320
         let minCanvasH: CGFloat = 600
-        let sidebarMinH: CGFloat = 556
         let canvasW = min(max(image.size.width * scale, minCanvasW), visible.width - sidebarW)
         let canvasH = min(
             max(image.size.height * scale, minCanvasH),
-            max(visible.height - titleBarH, sidebarMinH))
+            max(visible.height - titleBarH, Self.compactSidebarH))
 
         // AppKit adds the title bar to this rect.
         let windowW = canvasW + sidebarW
@@ -123,9 +126,10 @@ public class AnnotationWindow: NSWindow {
 
         // Tool buttons
         y -= 8
+        let rowPitch: CGFloat = height < Self.fullSidebarH ? 24 : 30
         for tool in AnnotationToolType.allCases {
-            y -= 30
-            let btn = makeToolButton(tool: tool, y: y)
+            y -= rowPitch
+            let btn = makeToolButton(tool: tool, y: y, height: rowPitch - 2)
             sidebar.addSubview(btn)
             toolButtons[tool] = btn
         }
@@ -194,8 +198,8 @@ public class AnnotationWindow: NSWindow {
 
     // MARK: - Button Factories
 
-    private func makeToolButton(tool: AnnotationToolType, y: CGFloat) -> NSButton {
-        let btn = NSButton(frame: NSRect(x: 8, y: y, width: 164, height: 28))
+    private func makeToolButton(tool: AnnotationToolType, y: CGFloat, height: CGFloat) -> NSButton {
+        let btn = NSButton(frame: NSRect(x: 8, y: y, width: 164, height: height))
         btn.bezelStyle = .recessed
         btn.isBordered = false
         btn.title = "  \(tool.label)"
@@ -214,7 +218,8 @@ public class AnnotationWindow: NSWindow {
         let shortcutLabel = NSTextField(labelWithString: tool.shortcut)
         shortcutLabel.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .medium)
         shortcutLabel.textColor = NSColor(white: 0.35, alpha: 1)
-        shortcutLabel.frame = NSRect(x: 144, y: 6, width: 16, height: 14)
+        // One point below the center of the row.
+        shortcutLabel.frame = NSRect(x: 144, y: (height - 14) / 2 - 1, width: 16, height: 14)
         btn.addSubview(shortcutLabel)
 
         return btn
