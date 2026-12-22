@@ -59,6 +59,7 @@ final class MainMenuTests: XCTestCase {
         XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 5))
 
         try choose("Undo")
+        XCTAssertNotNil(canvas.field, "undo while typing must leave the field open")
         XCTAssertEqual(editor.string, "", "undo must reverse the typing")
         XCTAssertEqual(canvas.view.annotations.count, 1, "undo while typing must not touch the canvas")
     }
