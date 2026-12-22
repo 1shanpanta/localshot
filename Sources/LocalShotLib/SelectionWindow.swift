@@ -15,6 +15,8 @@ public class SelectionWindow: NSWindow {
             defer: false
         )
 
+        // AppDelegate owns this window, so AppKit must not release it on close.
+        self.isReleasedWhenClosed = false
         self.isOpaque = false
         self.backgroundColor = .clear
         self.level = .screenSaver
