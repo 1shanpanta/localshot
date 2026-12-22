@@ -71,6 +71,7 @@ public class QuickOverlayWindow: NSPanel {
         // Thumbnail image — clicking opens editor
         let imageView = ClickableImageView(frame: NSRect(x: 0, y: barH, width: thumbW, height: thumbH))
         imageView.image = image
+        imageView.png = EncodedPNG(image)
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.wantsLayer = true
         imageView.onClick = onAnnotate
@@ -144,6 +145,12 @@ public class QuickOverlayWindow: NSPanel {
     }
 
 
+    override public func close() {
+        // AppKit can hold a closed window for a while. The encoded capture must not wait for it.
+        contentView?.subviews.compactMap { $0 as? ClickableImageView }.forEach { $0.png = nil }
+        super.close()
+    }
+
     override public func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { // Escape
             onCloseAction?()
@@ -184,6 +191,7 @@ class ClickableImageView: NSImageView, NSDraggingSource {
     var onDragBegan: (() -> Void)?
     /// Gets the screen point of the release.
     var onDragEnded: ((NSPoint) -> Void)?
+    var png: EncodedPNG?
     /// Tests replace this, because a real session takes over the pointer.
     lazy var startSession: ([NSDraggingItem], NSEvent) -> Void = { [unowned self] in
         beginDraggingSession(with: $0, event: $1, source: self)
@@ -225,7 +233,8 @@ class ClickableImageView: NSImageView, NSDraggingSource {
 
     private func beginDrag(with event: NSEvent) {
         guard let image = self.image,
-              let url = writePNGToTemp(image) else { return }
+              let data = png?.data,
+              let url = try? DragFiles.write(data, named: screenshotFilename(), in: DragFiles.folder) else { return }
         dragFile = url
 
         let item = NSPasteboardItem()
@@ -239,11 +248,6 @@ class ClickableImageView: NSImageView, NSDraggingSource {
 
         onDragBegan?()
         startSession([dragItem], event)
-    }
-
-    private func writePNGToTemp(_ image: NSImage) -> URL? {
-        guard let png = image.pngData() else { return nil }
-        return try? DragFiles.write(png, named: screenshotFilename(), in: DragFiles.folder)
     }
 
     func draggingSession(
