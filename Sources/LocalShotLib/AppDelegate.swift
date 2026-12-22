@@ -213,6 +213,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func captureArea() {
         capture { [weak self] fullImage, screen in
             guard let self else { return }
+            weak var opened: SelectionWindow?
             let window = SelectionWindow(
                 screenshot: fullImage,
                 screen: screen,
@@ -229,10 +230,13 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 },
                 onCancelled: { [weak self] in
-                    self?.selectionWindow?.close()
-                    self?.selectionWindow = nil
+                    // A late call from an older selection must not close a newer one.
+                    guard let self, let opened, self.selectionWindow === opened else { return }
+                    opened.close()
+                    self.selectionWindow = nil
                 }
             )
+            opened = window
             self.selectionWindow = window
             self.presentSelection(window)
         }
