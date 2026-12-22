@@ -9,7 +9,9 @@ Native macOS screenshot tool built with Swift + AppKit. Menu bar app with screen
 - **Capture:** CGWindowListCreateImage (native macOS API)
 - **Hotkey:** Carbon RegisterEventHotKey. The focused app does not receive ⌘⇧S/⌘⇧A
 - **Build:** Swift Package Manager (two-target: lib + executable)
-- **Bundle:** scripts/bundle-app.sh creates .app with Info.plist + codesign (stable Apple Development identity so TCC keeps grants across rebuilds)
+- **Bundle:** `scripts/bundle-app.sh` makes the .app with Info.plist, strips debug symbols and signs it. A stable identity keeps the TCC grant between rebuilds
+- **Release:** `scripts/release.sh` makes an Apple silicon DMG, signs it with a Developer ID and notarizes it
+- **Version:** the `VERSION` file
 - **Install:** `~/Applications/LocalShot.app` (user-level, no admin needed). Reinstall via `rsync -a --delete` to preserve the bundle inode
 
 ## Package Structure
@@ -35,7 +37,7 @@ Package.swift
 | `HotkeyManager.swift` | Carbon hot keys for Cmd+Shift+S / Cmd+Shift+A |
 | `ScreenCaptureManager.swift` | CGWindowListCreateImage wrapper |
 | `SelectionWindow.swift` | Transparent fullscreen overlay, drag-to-select |
-| `AnnotationTool.swift` | Tool enum, icon drawing, shortcuts, colors |
+| `AnnotationTool.swift` | Tool enum, shortcuts, colors |
 | `Annotations.swift` | Annotation protocol + 9 concrete types |
 | `AnnotationView.swift` | Custom NSView: renders image + annotations, handles mouse |
 | `AnnotationWindow.swift` | Editor window with sidebar toolbar |
