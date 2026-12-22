@@ -11,6 +11,19 @@ final class DrawingTests: XCTestCase {
         canvas = Canvas(image: makeImage(width: 300, height: 200), size: size)
     }
 
+    func testAFlatFillIsNotAnAnnotation() {
+        for tool: AnnotationToolType in [.highlight, .blur] {
+            canvas.view.activeTool = tool
+            canvas.drag(NSPoint(x: 20, y: 20), NSPoint(x: 120, y: 20))
+            canvas.drag(NSPoint(x: 20, y: 20), NSPoint(x: 20, y: 120))
+            XCTAssertEqual(canvas.view.annotations.count, 0, tool.label)
+
+            canvas.drag(NSPoint(x: 20, y: 20), NSPoint(x: 120, y: 24))
+            XCTAssertEqual(canvas.view.annotations.count, 1, "a thin \(tool.label)")
+            canvas.view.undo()
+        }
+    }
+
     func testAPencilStrokeDoesNotRoundLaterRectangles() throws {
         canvas.view.activeColor = .white
         canvas.view.activeStrokeWidth = 8

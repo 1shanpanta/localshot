@@ -226,6 +226,10 @@ public class AnnotationView: NSView, BlurImageProvider {
             return hypot(line.end.x - line.start.x, line.end.y - line.start.y) > 3
         case let freehand as FreehandAnnotation:
             return freehand.points.count > 1
+        // These two are fills, so a flat drag would show nothing.
+        case is HighlightAnnotation, is BlurAnnotation:
+            let size = annotation.bounds.size
+            return max(size.width, size.height) > 3 && min(size.width, size.height) > 1
         default:
             return annotation.bounds.width > 3 || annotation.bounds.height > 3
         }
