@@ -1,7 +1,7 @@
 import AppKit
 
 /// Transparent fullscreen overlay for area selection with crosshair and drag-to-select
-public class SelectionWindow: NSWindow {
+public class SelectionWindow: NSPanel {
     public init(
         screenshot: NSImage,
         screen: NSScreen,
@@ -10,13 +10,15 @@ public class SelectionWindow: NSWindow {
     ) {
         super.init(
             contentRect: screen.frame,
-            styleMask: [.borderless],
+            // Non-activating: it takes keys and clicks while another app is active.
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
 
         // AppDelegate owns this window, so AppKit must not release it on close.
         self.isReleasedWhenClosed = false
+        self.hidesOnDeactivate = false
         self.isOpaque = false
         self.backgroundColor = .clear
         self.level = .screenSaver
@@ -33,6 +35,8 @@ public class SelectionWindow: NSWindow {
             onCancelled: onCancelled
         )
         self.contentView = view
+        // Otherwise Esc goes to the window, not the view, until the first click.
+        self.makeFirstResponder(view)
     }
 
     override public var canBecomeKey: Bool { true }
@@ -71,6 +75,9 @@ private class SelectionView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var acceptsFirstResponder: Bool { true }
+
+    // The first drag must select, not only give the window focus.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
