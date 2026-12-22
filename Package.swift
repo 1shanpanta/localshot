@@ -16,6 +16,10 @@ let package = Package(
         .executableTarget(
             name: "localshot",
             dependencies: ["LocalShotLib"]
+        ),
+        .testTarget(
+            name: "LocalShotLibTests",
+            dependencies: ["LocalShotLib"]
         )
     ]
 )
