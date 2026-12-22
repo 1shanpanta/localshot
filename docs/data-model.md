@@ -114,6 +114,8 @@ Enum with 10 cases. Each case carries metadata for toolbar rendering.
 | activeFontSize | CGFloat | Current text size |
 | undoStack | [Edit] | Actions that undo can reverse: add, delete, move, clear |
 
+`hasUnsavedChanges` is true for typed text that is not committed, or for annotations that changed since the last save or copy. The app asks before it discards them.
+
 The next counter badge number is the highest badge number on the canvas plus 1.
 
 **Export behavior:**

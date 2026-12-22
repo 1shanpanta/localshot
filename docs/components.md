@@ -22,6 +22,8 @@ Central orchestrator. Owns all major components.
 - `captureArea()` — launch area selection flow
 - `showOverlay(image:on:)` — display QuickOverlayWindow with captured image
 - `openEditor(with:)` — open AnnotationWindow with image; prompts to discard if existing editor has unsaved annotations
+- `windowShouldClose(_:)`: asks before a close discards unsaved annotations
+- `applicationShouldTerminate(_:)`: asks before a quit discards unsaved annotations or a kept thumbnail
 - `copyToClipboard(image:)` — copy current image to pasteboard
 - `quickSaveToDesktop(image:)` — write a `LocalShot YYYY-MM-DD at HH.mm.ss.png` file to the user's Desktop
 - `windowWillClose(_:)` — `NSWindowDelegate` callback that releases the editor reference (and its screenshot) the moment the user closes the editor
@@ -46,6 +48,17 @@ NSStatusItem in the macOS menu bar.
 | Quit | — |
 
 The version item reads `CFBundleShortVersionString`. A binary without a bundle does not show it.
+
+---
+
+## MainMenu
+
+The app's main menu. The app has no Dock icon, so the menu is on screen only while an alert is open. Its shortcuts go to the field or window that has focus.
+
+| Menu | Items |
+|---|---|
+| File | Save (Cmd+S), Close (Cmd+W) |
+| Edit | Undo (Cmd+Z), Cut (Cmd+X), Copy (Cmd+C), Paste (Cmd+V), Select All (Cmd+A) |
 
 ---
 
@@ -103,6 +116,7 @@ NSPanel floating thumbnail in bottom-right corner. Shown immediately after captu
 
 **Behavior:**
 - Auto-closes after 5 seconds (paused while cursor is over the overlay)
+- Kept (no auto-close) after a failed save, or after Cancel on the question from Annotate. The app asks before a new capture replaces it
 - Fade + 20pt slide-up animation on appear
 - `.nonactivatingPanel` so opening it doesn't steal focus from your current app
 
@@ -110,7 +124,7 @@ NSPanel floating thumbnail in bottom-right corner. Shown immediately after captu
 
 ## AnnotationWindow
 
-Main editor NSWindow. Dark sidebar + canvas layout. Non-resizable; minimum canvas size is 320×600 (the floor that keeps the sidebar layout from collapsing).
+Main editor NSWindow. Dark sidebar + canvas layout. Non-resizable; minimum canvas size is 320×600. On a short display the height goes down to 496, the floor for the sidebar. Below 556 the tool rows are shorter.
 
 **Sidebar contents:**
 - 10 tool buttons with single-key shortcuts
