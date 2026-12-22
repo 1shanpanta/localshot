@@ -3,10 +3,9 @@ set -e
 
 BINARY="${1:-.build/release/localshot}"
 APP_NAME="${2:-LocalShot.app}"
-VERSION="${3:-0.1.0}"
-
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$REPO_DIR/$APP_NAME"
+VERSION="${3:-$(cat "$REPO_DIR/VERSION")}"
 
 echo "Bundling $APP_NAME v$VERSION..."
 
