@@ -16,8 +16,8 @@ public class ScreenCaptureManager {
             kCGNullWindowID,
             .bestResolution
         ) else { return nil }
-        let size = NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
-        return NSImage(cgImage: cgImage, size: size)
+        // The size is in points, so a Retina capture opens and pastes at its real size.
+        return NSImage(cgImage: cgImage, size: screen.frame.size)
     }
 
     public func captureRect(_ rect: CGRect) -> NSImage? {
@@ -27,8 +27,7 @@ public class ScreenCaptureManager {
             kCGNullWindowID,
             .bestResolution
         ) else { return nil }
-        let size = NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
-        return NSImage(cgImage: cgImage, size: size)
+        return NSImage(cgImage: cgImage, size: rect.size)
     }
 
     /// The primary display is the one whose NSScreen origin is (0,0).
