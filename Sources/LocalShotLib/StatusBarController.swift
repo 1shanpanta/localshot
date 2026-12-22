@@ -24,6 +24,7 @@ public class StatusBarController {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = icon
+        statusItem.button?.cell?.setAccessibilityLabel("LocalShot")
 
         buildMenu()
     }

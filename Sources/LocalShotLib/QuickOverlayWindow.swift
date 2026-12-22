@@ -69,6 +69,9 @@ public class QuickOverlayWindow: NSPanel {
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.wantsLayer = true
         imageView.onClick = onAnnotate
+        imageView.setAccessibilityElement(true)
+        imageView.setAccessibilityRole(.button)
+        imageView.setAccessibilityLabel("Annotate screenshot")
         container.addSubview(imageView)
 
         // Action bar
@@ -97,6 +100,8 @@ public class QuickOverlayWindow: NSPanel {
         closeBtn.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         closeBtn.contentTintColor = NSColor(white: 0.45, alpha: 1)
         closeBtn.layer?.backgroundColor = NSColor.clear.cgColor
+        closeBtn.toolTip = "Close"
+        closeBtn.cell?.setAccessibilityLabel("Close")
         bar.addSubview(closeBtn)
 
         container.addSubview(bar)
@@ -167,6 +172,11 @@ private class ClickableImageView: NSImageView, NSDraggingSource {
     private let dragThreshold: CGFloat = 4
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .pointingHand)

@@ -147,6 +147,7 @@ public class AnnotationWindow: NSWindow {
         for (index, color) in defaultColors.enumerated() {
             let btn = makeColorButton(color: color, x: cx)
             btn.tag = index
+            makeChoice(btn, name: defaultColorNames[index])
             colorRow.addSubview(btn)
             colorButtons[index] = btn
             // 18pt swatch + 1pt gap; 8 swatches fit in (sidebarW - 24) = 156.
@@ -166,6 +167,7 @@ public class AnnotationWindow: NSWindow {
         var sx: CGFloat = 0
         for width: CGFloat in [1, 2, 3, 5, 8] {
             let btn = makeStrokeButton(width: width, x: sx)
+            makeChoice(btn, name: "Stroke \(Int(width))")
             strokeRow.addSubview(btn)
             strokeButtons[width] = btn
             sx += 30
@@ -206,6 +208,8 @@ public class AnnotationWindow: NSWindow {
         btn.wantsLayer = true
         btn.layer?.cornerRadius = 6
 
+        makeChoice(btn, name: tool.label)
+
         // Add shortcut hint
         let shortcutLabel = NSTextField(labelWithString: tool.shortcut)
         shortcutLabel.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .medium)
@@ -214,6 +218,14 @@ public class AnnotationWindow: NSWindow {
         btn.addSubview(shortcutLabel)
 
         return btn
+    }
+
+    /// One of a set where one is active. VoiceOver reads it as a radio button, with its state.
+    /// The accessibility element of a button is its cell, so the values go there.
+    private func makeChoice(_ button: NSButton, name: String) {
+        button.toolTip = name
+        button.cell?.setAccessibilityLabel(name)
+        button.cell?.setAccessibilityRole(.radioButton)
     }
 
     private func makeColorButton(color: NSColor, x: CGFloat) -> NSButton {
@@ -433,6 +445,7 @@ public class AnnotationWindow: NSWindow {
 
     private func updateToolSelection() {
         for (tool, btn) in toolButtons {
+            btn.cell?.setAccessibilityValue(NSNumber(value: tool == annotationView.activeTool))
             if tool == annotationView.activeTool {
                 btn.layer?.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
                 btn.contentTintColor = .white
@@ -453,12 +466,14 @@ public class AnnotationWindow: NSWindow {
                 ? NSColor(red: 0.29, green: 0.62, blue: 1.0, alpha: 1)
                 : .white
             btn.layer?.borderColor = ring.cgColor
+            btn.cell?.setAccessibilityValue(NSNumber(value: isSelected))
         }
     }
 
     private func updateStrokeSelection() {
         for (width, btn) in strokeButtons {
             let isSelected = width == annotationView.activeStrokeWidth
+            btn.cell?.setAccessibilityValue(NSNumber(value: isSelected))
             btn.layer?.backgroundColor = isSelected
                 ? NSColor(white: 1, alpha: 0.12).cgColor
                 : nil
