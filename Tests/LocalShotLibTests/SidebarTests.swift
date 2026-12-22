@@ -67,9 +67,22 @@ final class SidebarTests: XCTestCase {
         return buttons(in: window).map { $0.convert($0.bounds, to: sidebar) }
     }
 
-    /// 1280x800 less the menu bar and a Dock, then less a large Dock, and a shorter screen.
+    /// Rows get shorter only on a short display.
+    func testToolRowsKeepTheirSizeAtNormalHeights() {
+        for (height, row) in [(CGFloat(590), CGFloat(28)), (530, 22)] {
+            let window = AnnotationWindow(
+                image: makeImage(width: 800, height: 500),
+                visibleFrame: NSRect(x: 0, y: 70, width: 1280, height: height))
+            defer { window.close() }
+            let rows = buttons(in: window).filter { $0.frame.width == 164 }.map(\.frame.height)
+            XCTAssertEqual(rows, Array(repeating: row, count: AnnotationToolType.allCases.count), "\(height)")
+        }
+    }
+
+    /// 1280x800 less the menu bar and a Dock, then less a large Dock, a shorter screen,
+    /// and 1024x640 with a Dock.
     func testTheEditorFitsTheVisibleAreaWithNoOverlappingControls() throws {
-        for height: CGFloat in [705, 647, 590] {
+        for height: CGFloat in [705, 647, 590, 530] {
             let visible = NSRect(x: 0, y: 70, width: 1280, height: height)
             for size in [NSSize(width: 100, height: 100), NSSize(width: 1280, height: 800),
                          NSSize(width: 400, height: 2000), NSSize(width: 3000, height: 200)] {
