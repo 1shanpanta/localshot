@@ -124,7 +124,7 @@ NSPanel floating thumbnail in bottom-right corner. Shown immediately after captu
 
 ## AnnotationWindow
 
-Main editor NSWindow. Dark sidebar + canvas layout. Non-resizable; minimum canvas size is 320×600. On a short display the height goes down to 556, the floor that keeps the sidebar layout from collapsing.
+Main editor NSWindow. Dark sidebar + canvas layout. Non-resizable; minimum canvas size is 320×600. On a short display the height goes down to 496, the floor for the sidebar. Below 556 the tool rows are shorter.
 
 **Sidebar contents:**
 - 10 tool buttons with single-key shortcuts
