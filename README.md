@@ -13,7 +13,8 @@ Built with Swift + AppKit. No Electron, no WebViews. Menu bar app, no Dock icon,
 ## Features
 
 - **Capture** — full screen or drag-to-select area, with a crosshair overlay and live pixel dimensions
-- **Quick overlay** — a floating thumbnail appears after every capture with one-click **Copy / Annotate / Save**. Auto-dismisses, pauses on hover
+- **Quick overlay**: a floating thumbnail appears after every capture with one-click **Copy / Annotate / Save**. **Save** writes a PNG to your Desktop. You can drag the thumbnail into another app. The thumbnail closes after 5 seconds without the pointer on it, and that discards the capture
+- **Unsaved work**: the app asks before a close, a quit or a new capture in the editor discards unsaved annotations. After a failed save, the thumbnail stays until you act on it or take a new capture
 - **Annotation editor** — rectangles, ellipses, arrows, lines, text, freehand, highlight, pixel-blur (real pixel sampling, not a generic mosaic), and numbered counter badges
 - **Keyboard-first** — every tool has a single-key shortcut; capture hotkeys work while any other app is focused
 - **Multi-monitor aware** — capture, selection, and overlay all follow the screen your cursor is on
@@ -47,7 +48,7 @@ LocalShot needs one TCC permission. The prompt appears automatically on first la
 |---|---|
 | **Screen Recording** | To capture pixels outside our own windows. |
 
-Grant it in **System Settings → Privacy & Security**, then relaunch.
+Turn on LocalShot in **System Settings → Privacy & Security → Screen & System Audio Recording** (**Screen Recording** on macOS 13 and 14). Then quit LocalShot and open it again.
 
 ## Capture shortcuts
 
@@ -58,7 +59,7 @@ Grant it in **System Settings → Privacy & Security**, then relaunch.
 
 These are consumed by LocalShot: the focused app will **not** also see them, so Cmd+Shift+S won't also open "Save As" in your editor. The keys follow the letters S and A on your keyboard layout.
 
-Hold Esc during area select to cancel.
+Press Esc during area select to cancel.
 
 ## Editor shortcuts
 
@@ -81,7 +82,7 @@ Editor commands:
 
 | Shortcut | Action |
 |---|---|
-| **⌘Z** | Undo last annotation |
+| **⌘Z** | Undo the last action |
 | **Delete** | Remove selected annotation |
 | **⌘C** | Copy the annotated image to clipboard |
 | **⌘S** | Save the annotated image (file dialog) |
@@ -124,13 +125,13 @@ bash scripts/release.sh --unsigned
 A release for other Macs needs a Developer ID Application certificate and an App Store Connect API key. The script signs, notarizes, staples and checks the DMG:
 
 ```bash
-ASC_KEY_PATH=path/to/key.p8 \
+ASC_KEY_PATH=/path/to/key.p8 \
 ASC_KEY_ID=YOUR_KEY_ID \
 ASC_ISSUER_ID=YOUR_ISSUER_ID \
 bash scripts/release.sh
 ```
 
-If the certificate is not in your keychain, also set `SIGN_P12_PATH` and `SIGN_P12_PASSWORD`. The script imports the `.p12` into a temporary keychain and removes that keychain when it stops. The comment at the top of `scripts/release.sh` lists all variables. The result is in `dist/`.
+If the certificate is not in your keychain, also set `SIGN_P12_PATH` and `SIGN_P12_PASSWORD`. The script imports the `.p12` into a temporary keychain and removes that keychain when it stops. The comment at the top of `scripts/release.sh` lists all variables. A relative path in a variable starts at the repo root. The result is in `dist/`.
 
 ## Tech stack
 
@@ -145,7 +146,7 @@ See `docs/architecture.md`, `docs/components.md`, `docs/data-model.md` for deep 
 ## What LocalShot is *not*
 
 - Not a drop-in CleanShot X replacement yet — no scrolling capture, no OCR, no video recording, no cloud upload, no GIF creation.
-- Not sandboxed — that's intentional. A screenshot tool with global hotkeys by definition can't be sandboxed.
+- Not sandboxed.
 - Not universal. The build is for Apple silicon only. Open a PR if you need x86_64.
 
 ## Roadmap

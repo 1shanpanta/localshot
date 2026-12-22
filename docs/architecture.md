@@ -32,7 +32,8 @@ Package.swift
 | File | Purpose |
 |------|---------|
 | `main.swift` | Entry point, NSApplication setup |
-| `AppDelegate.swift` | Coordinator: capture flow, clipboard, save |
+| `AppDelegate.swift` | Coordinator: capture flow, clipboard, save, unsaved-work questions |
+| `MainMenu.swift` | Main menu: gives the standard shortcuts a route to the focused field or window |
 | `StatusBarController.swift` | NSStatusItem, context menu, template icon |
 | `HotkeyManager.swift` | Carbon hot keys for Cmd+Shift+S / Cmd+Shift+A |
 | `ScreenCaptureManager.swift` | CGWindowListCreateImage wrapper |
@@ -55,6 +56,11 @@ Package.swift
 5. Quick overlay appears (bottom-right of active screen, fade + slide-up, auto-closes 5s, paused on hover)
 6. From the overlay: click thumbnail → editor; "Copy" → clipboard; "Save" → Desktop; **drag the thumbnail out** → drop the PNG into any other app (Claude Code, Slack, Finder, etc.)
 7. Closing the editor (`Cmd+W` or red dot) releases the AnnotationWindow and its screenshot from memory immediately via `NSWindowDelegate.windowWillClose`
+
+## Unsaved Work
+- The app asks before a close, a quit or a new capture in the editor discards unsaved annotations or typed text
+- A thumbnail is kept (no auto-close) after a failed save, or after Cancel on the question from Annotate
+- The app asks before a quit discards a kept thumbnail. A new capture replaces it without a question
 
 ## Annotation System
 - Protocol-based: each annotation type implements `draw(in:)`, `hitTest(point:)`, `move(by:)`
