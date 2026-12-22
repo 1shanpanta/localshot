@@ -10,6 +10,9 @@ public class AnnotationWindow: NSWindow {
     // What copy and save take from the system. Tests replace these.
     var pasteboard = NSPasteboard.general
     lazy var chooseSaveURL: (@escaping (URL?) -> Void) -> Void = { [unowned self] in runSavePanel($0) }
+    lazy var presentSaveError: (Error) -> Void = { [unowned self] in
+        saveFailureAlert($0).beginSheetModal(for: self)
+    }
 
     private var toolButtons: [AnnotationToolType: NSButton] = [:]
     // Keyed by index into defaultColors, not NSColor — NSColor equality across
@@ -387,12 +390,12 @@ public class AnnotationWindow: NSWindow {
         let exported = annotationView.revision
 
         chooseSaveURL { [weak self] url in
-            guard let url, let png = image.pngData() else { return }
+            guard let url else { return }
             do {
-                try png.write(to: url)
+                try writePNG(image, to: url)
                 self?.annotationView.markSaved(exported)
             } catch {
-                print("Save failed: \(error.localizedDescription)")
+                self?.presentSaveError(error)
             }
         }
     }
