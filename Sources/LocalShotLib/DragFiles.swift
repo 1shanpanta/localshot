@@ -1,5 +1,31 @@
 import AppKit
 
+/// The PNG of one capture, encoded in the background so that a drag can start at once.
+final class EncodedPNG {
+    private let queue = DispatchQueue(label: "LocalShot.png", qos: .userInitiated)
+    private var encoded: Data?
+
+    /// Reads the NSImage here, on the caller's thread. The queue gets only values
+    /// that are safe to share: an immutable CGImage and the point size.
+    init(_ image: NSImage) {
+        guard let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        let size = image.size
+        queue.async { [weak self] in
+            self?.encoded = Self.encode(pixels, size: size)
+        }
+    }
+
+    /// Waits for the encoder if it is not done.
+    var data: Data? { queue.sync { encoded } }
+
+    private static func encode(_ pixels: CGImage, size: NSSize) -> Data? {
+        let bitmap = NSBitmapImageRep(cgImage: pixels)
+        // The point size gives the file its Retina DPI.
+        bitmap.size = size
+        return bitmap.representation(using: .png, properties: [:])
+    }
+}
+
 /// The PNG files behind a thumbnail drag. They are full screenshots, so they live
 /// in the app's own temp subfolder, one folder per drag, and do not stay there.
 enum DragFiles {
