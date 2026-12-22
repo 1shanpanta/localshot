@@ -297,6 +297,61 @@ final class UnsavedWorkTests: XCTestCase {
         XCTAssertTrue(isOnScreen(kept))
     }
 
+    func testCancelPutsTheEditorBackInFront() throws {
+        let editor = try annotatedEditor()
+        var activations = 0
+        app.activateApp = { activations += 1 }
+        let other = NSWindow(
+            contentRect: editor.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        defer { other.close() }
+
+        let cancels: [(String, () throws -> Void)] = [
+            ("close", { editor.performClose(nil) }),
+            ("quit", { XCTAssertEqual(self.quitReply, .terminateCancel) }),
+            ("replace", { try self.press("Annotate", in: try self.capture()) }),
+        ]
+        for (name, cancel) in cancels {
+            activations = 0
+            other.orderFront(nil)
+            XCTAssertTrue(NSApp.orderedWindows.first { $0 === editor || $0 === other } === other, name)
+            try cancel()
+            XCTAssertTrue(NSApp.orderedWindows.first { $0 === editor || $0 === other } === editor, name)
+            XCTAssertEqual(activations, 1, name)
+        }
+
+        discard = true
+        activations = 0
+        editor.performClose(nil)
+        XCTAssertEqual(activations, 0, "a discard brings nothing back")
+    }
+
+    func testTheDiscardAlertLeavesTheActivationPolicyAloneWhileAnEditorIsOpen() throws {
+        let before = NSApp.activationPolicy()
+        defer { NSApp.setActivationPolicy(before) }
+        NSApp.setActivationPolicy(.accessory)
+        var policies: [NSApplication.ActivationPolicy] = []
+        // A new delegate, so that the real alert code runs.
+        app = AppDelegate()
+        app.hasScreenAccess = { true }
+        app.grabScreen = { _ in makeImage(width: 200, height: 100) }
+        app.runAlert = { _ in
+            policies.append(NSApp.activationPolicy())
+            return .alertSecondButtonReturn
+        }
+
+        let editor = try annotatedEditor()
+        XCTAssertEqual(quitReply, .terminateCancel)
+        XCTAssertEqual(policies, [.accessory])
+
+        try canvas(of: editor).onCopyRequest?()
+        editor.performClose(nil)
+        _ = try keptThumbnail()
+        XCTAssertEqual(quitReply, .terminateCancel)
+        XCTAssertEqual(policies, [.accessory, .regular], "with no editor, the alert needs .regular")
+        XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+    }
+
     func testAnUntouchedThumbnailStillTimesOut() throws {
         app.overlayLifetime = 0.2
         let overlay = try capture()
