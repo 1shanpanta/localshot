@@ -50,6 +50,8 @@ LocalShot needs one TCC permission. The prompt appears automatically on first la
 
 Turn on LocalShot in **System Settings → Privacy & Security → Screen & System Audio Recording** (**Screen Recording** on macOS 13 and 14). Then quit LocalShot and open it again.
 
+On macOS 15 and later, macOS can ask one more question, also when the switch is on. It asks if LocalShot can bypass the private window picker and access your screen and audio. LocalShot reads the screen directly and does not use that picker. Allow the access to keep captures working. macOS can repeat the question later. LocalShot records no audio.
+
 ## Capture shortcuts
 
 | Action | Shortcut |
