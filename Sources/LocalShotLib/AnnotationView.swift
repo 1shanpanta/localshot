@@ -217,30 +217,27 @@ public class AnnotationView: NSView, BlurImageProvider {
             }
         }
 
-        // Cmd+Z undo (ignore if Shift is held — no redo support)
-        if hasCmd && event.keyCode == 6 && !event.modifierFlags.contains(.shift) {
-            undo()
-            return
-        }
-
-        // Cmd+C copy
-        if hasCmd && event.keyCode == 8 { // C
-            onCopyRequest?()
-            return
-        }
-
-        // Cmd+S save
-        if hasCmd && event.keyCode == 1 { // S
-            onSaveRequest?()
-            return
-        }
-
-        // Cmd+W close window — commit any in-progress text first so the
-        // NSTextField doesn't orphan in the view hierarchy.
-        if hasCmd && event.keyCode == 13 { // W
-            commitTextEditing()
-            window?.performClose(nil)
-            return
+        // Match the letter the layout types with Command held, not the key position. It
+        // follows AZERTY and Dvorak, and stays Latin on Russian, Greek and Hebrew layouts.
+        if hasCmd {
+            switch event.characters(byApplyingModifiers: .command)?.lowercased() {
+            case "z" where !event.modifierFlags.contains(.shift): // no redo support
+                undo()
+                return
+            case "c":
+                onCopyRequest?()
+                return
+            case "s":
+                onSaveRequest?()
+                return
+            case "w":
+                // Commit first so the NSTextField doesn't orphan in the view hierarchy.
+                commitTextEditing()
+                window?.performClose(nil)
+                return
+            default:
+                break
+            }
         }
 
         // Escape deselects or switches to select tool
@@ -259,18 +256,24 @@ public class AnnotationView: NSView, BlurImageProvider {
         // Tool shortcuts (only when no real modifiers — CapsLock is ignored so
         // shortcuts still work when the user has CapsLock on).
         let realModifiers: NSEvent.ModifierFlags = [.command, .shift, .control, .option]
-        if event.modifierFlags.intersection(realModifiers).isEmpty {
-            for tool in AnnotationToolType.allCases {
-                if event.keyCode == tool.keyCode {
-                    activeTool = tool
-                    if tool == .counter { counterValue = 1 }
-                    onAnnotationsChanged?()
-                    return
-                }
-            }
+        if event.modifierFlags.intersection(realModifiers).isEmpty, let tool = Self.tool(for: event) {
+            activeTool = tool
+            if tool == .counter { counterValue = 1 }
+            onAnnotationsChanged?()
+            return
         }
 
         super.keyDown(with: event)
+    }
+
+    /// The tool whose letter was typed. A layout that types no Latin letters falls back to
+    /// the key position.
+    private static func tool(for event: NSEvent) -> AnnotationToolType? {
+        let typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if typed.first?.isASCII == true {
+            return AnnotationToolType.allCases.first { $0.shortcut.lowercased() == typed }
+        }
+        return AnnotationToolType.allCases.first { $0.keyCode == event.keyCode }
     }
 
     // MARK: - Text Editing
