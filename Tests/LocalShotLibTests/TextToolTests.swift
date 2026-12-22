@@ -53,6 +53,35 @@ final class TextToolTests: XCTestCase {
         return try XCTUnwrap(canvas.view.annotations.first).bounds
     }
 
+    private func pressEscape(in canvas: Canvas) throws {
+        let editor = try XCTUnwrap(canvas.field?.currentEditor() as? NSTextView)
+        editor.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: canvas.window.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
+    }
+
+    func testEscapeKeepsTypedTextAndGivesTheCanvasTheKeys() throws {
+        let canvas = Canvas(image: makeImage(width: 400, height: 300), size: NSSize(width: 400, height: 300))
+        try canvas.type("Hi", at: NSPoint(x: 100, y: 150))
+        try pressEscape(in: canvas)
+
+        XCTAssertNil(canvas.field)
+        XCTAssertEqual(canvas.texts, ["Hi"])
+        XCTAssertIdentical(canvas.window.firstResponder, canvas.view)
+    }
+
+    func testEscapeClosesAnEmptyFieldWithoutAnAnnotation() throws {
+        let canvas = Canvas(image: makeImage(width: 400, height: 300), size: NSSize(width: 400, height: 300))
+        canvas.view.activeTool = .text
+        canvas.click(NSPoint(x: 100, y: 150))
+        try pressEscape(in: canvas)
+
+        XCTAssertNil(canvas.field)
+        XCTAssertEqual(canvas.view.annotations.count, 0)
+        XCTAssertFalse(canvas.view.hasUnsavedChanges)
+    }
+
     func testTextInTheMiddleIsAtTheClick() throws {
         let size = NSSize(width: 400, height: 300)
         let bounds = try assertTextStaysPut(image: size, view: size, click: NSPoint(x: 100, y: 150))
