@@ -2,13 +2,21 @@ import AppKit
 
 /// Custom NSView that renders the screenshot + annotations and handles drawing interactions
 public class AnnotationView: NSView, BlurImageProvider {
+    /// One user action, with what undo needs to reverse it.
+    private enum Edit {
+        case add(Annotation)
+        case delete(Annotation, index: Int)
+        case move(Annotation, total: NSPoint)
+        case clear([Annotation])
+    }
+
     public var image: NSImage? { didSet { needsDisplay = true } }
-    public var annotations: [Annotation] = []
+    public private(set) var annotations: [Annotation] = []
+    private var undoStack: [Edit] = []
     public var activeTool: AnnotationToolType = .rectangle
     public var activeColor: NSColor = defaultColors[0] // Red
     public var activeStrokeWidth: CGFloat = 3
     public var activeFontSize: CGFloat = 20
-    public var counterValue: Int = 1
 
     // Callbacks
     public var onAnnotationsChanged: (() -> Void)?
@@ -20,6 +28,7 @@ public class AnnotationView: NSView, BlurImageProvider {
     private var inProgressAnnotation: Annotation?
     private var selectedAnnotation: Annotation?
     private var dragOffset: NSPoint = .zero
+    private var dragTotal: NSPoint = .zero
 
     // Text editing
     private var textField: NSTextField?
@@ -42,6 +51,10 @@ public class AnnotationView: NSView, BlurImageProvider {
             image.draw(in: imageDrawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
         }
 
+        // The export ends at the image edge, so the screen must too.
+        ctx.saveGState()
+        ctx.clip(to: imageDrawRect)
+
         // Draw all annotations
         for annotation in annotations {
             annotation.draw(in: ctx, viewBounds: bounds)
@@ -49,6 +62,12 @@ public class AnnotationView: NSView, BlurImageProvider {
 
         // Draw in-progress annotation
         inProgressAnnotation?.draw(in: ctx, viewBounds: bounds)
+        ctx.restoreGState()
+    }
+
+    private func clampedToImage(_ point: NSPoint) -> NSPoint {
+        let rect = imageDrawRect
+        return NSPoint(x: min(max(point.x, rect.minX), rect.maxX), y: min(max(point.y, rect.minY), rect.maxY))
     }
 
     /// The rect where the image is drawn (centered, scaled to fit)
@@ -72,8 +91,7 @@ public class AnnotationView: NSView, BlurImageProvider {
 
         if activeTool == .select {
             // Hit test for existing annotations (reverse order = top first)
-            selectedAnnotation?.isSelected = false
-            selectedAnnotation = nil
+            deselect()
 
             for annotation in annotations.reversed() {
                 if annotation.hitTest(point: point) {
@@ -81,7 +99,7 @@ public class AnnotationView: NSView, BlurImageProvider {
                     annotation.isSelected = true
                     dragOffset = NSPoint(x: point.x - annotation.bounds.midX, y: point.y - annotation.bounds.midY)
                     isDragging = true
-                    dragStart = point
+                    dragStart = clampedToImage(point)
                     needsDisplay = true
                     return
                 }
@@ -90,17 +108,17 @@ public class AnnotationView: NSView, BlurImageProvider {
             return
         }
 
+        // Nothing drawn in the margin around the image would reach the export.
+        guard imageDrawRect.contains(point) else { return }
+
         if activeTool == .text {
             showTextField(at: point)
             return
         }
 
         if activeTool == .counter {
-            let counter = CounterAnnotation(center: point, number: counterValue, color: activeColor)
-            annotations.append(counter)
-            counterValue += 1
-            onAnnotationsChanged?()
-            needsDisplay = true
+            let last = annotations.compactMap { ($0 as? CounterAnnotation)?.number }.max() ?? 0
+            add(CounterAnnotation(center: point, number: last + 1, color: activeColor))
             return
         }
 
@@ -139,12 +157,14 @@ public class AnnotationView: NSView, BlurImageProvider {
     }
 
     override public func mouseDragged(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
+        let point = clampedToImage(convert(event.locationInWindow, from: nil))
         dragCurrent = point
 
         if activeTool == .select, isDragging, let selected = selectedAnnotation {
             let delta = NSPoint(x: point.x - dragStart.x, y: point.y - dragStart.y)
             selected.move(by: delta)
+            dragTotal.x += delta.x
+            dragTotal.y += delta.y
             dragStart = point
             needsDisplay = true
             return
@@ -181,22 +201,62 @@ public class AnnotationView: NSView, BlurImageProvider {
 
     override public func mouseUp(with event: NSEvent) {
         isDragging = false
+        endMove()
 
         if let annotation = inProgressAnnotation {
             // Only add if it has meaningful size
-            let b = annotation.bounds
-            if b.width > 3 || b.height > 3 || annotation is FreehandAnnotation {
-                // Ensure blur annotations keep their image provider reference
-                if let blur = annotation as? BlurAnnotation {
-                    blur.sourceImageProvider = self
-                }
-                annotations.append(annotation)
-                onAnnotationsChanged?()
+            if Self.isVisible(annotation) {
+                add(annotation)
             }
             inProgressAnnotation = nil
         }
 
         needsDisplay = true
+    }
+
+    /// False for a click without a drag. Arrow, line and pencil bounds are padded, so
+    /// their real extent is checked instead.
+    private static func isVisible(_ annotation: Annotation) -> Bool {
+        switch annotation {
+        case let arrow as ArrowAnnotation:
+            return hypot(arrow.end.x - arrow.start.x, arrow.end.y - arrow.start.y) > 3
+        case let line as LineAnnotation:
+            return hypot(line.end.x - line.start.x, line.end.y - line.start.y) > 3
+        case let freehand as FreehandAnnotation:
+            return freehand.points.count > 1
+        default:
+            return annotation.bounds.width > 3 || annotation.bounds.height > 3
+        }
+    }
+
+    // MARK: - Edits
+
+    private func add(_ annotation: Annotation) {
+        annotations.append(annotation)
+        record(.add(annotation))
+    }
+
+    private func record(_ edit: Edit) {
+        undoStack.append(edit)
+        didEdit()
+    }
+
+    /// Every change to the annotations ends here, undo included.
+    private func didEdit() {
+        needsDisplay = true
+        onAnnotationsChanged?()
+    }
+
+    /// A whole drag is one action, recorded once.
+    private func endMove() {
+        guard dragTotal != .zero, let selected = selectedAnnotation else { return }
+        record(.move(selected, total: dragTotal))
+        dragTotal = .zero
+    }
+
+    private func deselect() {
+        selectedAnnotation?.isSelected = false
+        selectedAnnotation = nil
     }
 
     // Callbacks for window-level actions
@@ -208,11 +268,12 @@ public class AnnotationView: NSView, BlurImageProvider {
 
         // Delete/Backspace to remove selected
         if event.keyCode == 51 || event.keyCode == 117 { // Backspace / Delete
-            if let selected = selectedAnnotation {
-                annotations.removeAll { $0.id == selected.id }
-                selectedAnnotation = nil
-                onAnnotationsChanged?()
-                needsDisplay = true
+            endMove()
+            if let selected = selectedAnnotation,
+               let index = annotations.firstIndex(where: { $0.id == selected.id }) {
+                deselect()
+                annotations.remove(at: index)
+                record(.delete(selected, index: index))
                 return
             }
         }
@@ -243,8 +304,8 @@ public class AnnotationView: NSView, BlurImageProvider {
         // Escape deselects or switches to select tool
         if event.keyCode == 53 { // Escape
             if selectedAnnotation != nil {
-                selectedAnnotation?.isSelected = false
-                selectedAnnotation = nil
+                endMove()
+                deselect()
                 needsDisplay = true
             } else {
                 activeTool = .select
@@ -258,7 +319,6 @@ public class AnnotationView: NSView, BlurImageProvider {
         let realModifiers: NSEvent.ModifierFlags = [.command, .shift, .control, .option]
         if event.modifierFlags.intersection(realModifiers).isEmpty, let tool = Self.tool(for: event) {
             activeTool = tool
-            if tool == .counter { counterValue = 1 }
             onAnnotationsChanged?()
             return
         }
@@ -311,9 +371,7 @@ public class AnnotationView: NSView, BlurImageProvider {
         let text = sender.stringValue
         if !text.isEmpty {
             let origin = NSPoint(x: sender.frame.origin.x, y: sender.frame.origin.y)
-            let annotation = TextAnnotation(origin: origin, text: text, color: activeColor, fontSize: activeFontSize)
-            annotations.append(annotation)
-            onAnnotationsChanged?()
+            add(TextAnnotation(origin: origin, text: text, color: activeColor, fontSize: activeFontSize))
         }
         sender.removeFromSuperview()
         // Restore canvas as first responder so editor shortcuts (Cmd+S, tool
@@ -381,20 +439,31 @@ public class AnnotationView: NSView, BlurImageProvider {
 
     public func undo() {
         commitTextEditing()
-        if !annotations.isEmpty {
-            annotations.removeLast()
-            onAnnotationsChanged?()
-            needsDisplay = true
+        endMove()
+        guard let edit = undoStack.popLast() else { return }
+
+        switch edit {
+        case .add(let annotation):
+            if selectedAnnotation === annotation { deselect() }
+            annotations.removeAll { $0.id == annotation.id }
+        case let .delete(annotation, index):
+            annotations.insert(annotation, at: index)
+        case let .move(annotation, total):
+            annotation.move(by: NSPoint(x: -total.x, y: -total.y))
+        case let .clear(removed):
+            annotations = removed
         }
+        didEdit()
     }
 
     public func clearAll() {
         commitTextEditing()
-        annotations.removeAll()
-        selectedAnnotation = nil
-        counterValue = 1
-        onAnnotationsChanged?()
-        needsDisplay = true
+        endMove()
+        deselect()
+        guard !annotations.isEmpty else { return }
+        let removed = annotations
+        annotations = []
+        record(.clear(removed))
     }
 
 }

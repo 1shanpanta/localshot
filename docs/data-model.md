@@ -112,7 +112,9 @@ Enum with 10 cases. Each case carries metadata for toolbar rendering.
 | activeColor | NSColor | Current drawing color |
 | activeStrokeWidth | CGFloat | Current stroke thickness |
 | activeFontSize | CGFloat | Current text size |
-| counterValue | Int | Next counter badge number (auto-increments) |
+| undoStack | [Edit] | Actions that undo can reverse: add, delete, move, clear |
+
+The next counter badge number is the highest badge number on the canvas plus 1.
 
 **Export behavior:**
 - View coordinates are scaled to original image coordinates for full-resolution output
