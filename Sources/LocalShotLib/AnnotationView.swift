@@ -414,6 +414,14 @@ public class AnnotationView: NSView, BlurImageProvider {
         window?.makeFirstResponder(field)
         textField = field
         layoutTextField()
+        // Marked text of an input method posts no text change, only this.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(textSelectionDidChange(_:)),
+            name: NSTextView.didChangeSelectionNotification, object: field.currentEditor())
+    }
+
+    @objc private func textSelectionDidChange(_ notification: Notification) {
+        layoutTextField()
     }
 
     /// The origin of `text` once committed: at the click, moved only as far as the image
@@ -467,6 +475,8 @@ public class AnnotationView: NSView, BlurImageProvider {
         // Removing the field ends editing, which sends this action a second time.
         guard sender === textField else { return }
         textField = nil
+        // The window gives the same field editor to the next field.
+        NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
 
         let text = sender.stringValue
         if !text.isEmpty {

@@ -82,6 +82,28 @@ final class TextToolTests: XCTestCase {
         XCTAssertFalse(canvas.view.hasUnsavedChanges)
     }
 
+    func testAJapaneseWordNearTheRightEdgeShowsWholeBeforeItIsConfirmed() throws {
+        let canvas = Canvas(image: makeImage(width: 400, height: 300), size: NSSize(width: 400, height: 300))
+        canvas.view.activeTool = .text
+        canvas.click(NSPoint(x: 370, y: 150))
+        let field = try XCTUnwrap(canvas.field)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        let word = "スクリーンショット"
+        // One character at a time, as an input method adds them.
+        for count in 1...word.count {
+            editor.setMarkedText(
+                String(word.prefix(count)), selectedRange: NSRange(location: count, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+
+        let width = word.size(withAttributes: [.font: try XCTUnwrap(field.font)]).width
+        // The part of the editor that is on screen, neither scrolled away nor past the view.
+        let shown = editor.convert(editor.visibleRect, to: canvas.view).intersection(canvas.view.bounds)
+        XCTAssertGreaterThanOrEqual(shown.width, width)
+        XCTAssertEqual(editor.markedRange(), NSRange(location: 0, length: word.count))
+        XCTAssertIdentical(field.currentEditor(), editor)
+    }
+
     func testTextInTheMiddleIsAtTheClick() throws {
         let size = NSSize(width: 400, height: 300)
         let bounds = try assertTextStaysPut(image: size, view: size, click: NSPoint(x: 100, y: 150))
