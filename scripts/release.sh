@@ -13,6 +13,7 @@
 #   SIGN_P12_PASSWORD   password of the .p12, necessary with SIGN_P12_PATH
 #   SIGN_CA_PATH        optional: intermediate certificate to import with the .p12
 #   SIGN_IDENTITY       optional: name or SHA-1, if more than one Developer ID exists
+# A relative path in these variables starts at the repo root.
 set +x # a trace would print the passwords
 set -euo pipefail
 
@@ -30,6 +31,8 @@ esac
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(cat "$REPO_DIR/VERSION")"
+# Before the path checks, so that a check and its use resolve a relative path the same way.
+cd "$REPO_DIR"
 
 # Copy the password out of the environment, so that no child process inherits it.
 P12_PASSWORD="${SIGN_P12_PASSWORD-}"
@@ -131,7 +134,6 @@ notarize() {
     echo "Notarized: $(basename "$1")"
 }
 
-cd "$REPO_DIR"
 mkdir -p "$DIST"
 # An old file must not look like the result of a run that fails.
 rm -f "$DIST/$DMG_NAME"
