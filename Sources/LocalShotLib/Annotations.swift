@@ -283,6 +283,9 @@ public class FreehandAnnotation: Annotation {
 
     public func draw(in ctx: CGContext, viewBounds: NSRect) {
         guard points.count > 1 else { return }
+        // The context is shared, and a round join would round every later rectangle.
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
         ctx.setStrokeColor(color.cgColor)
         ctx.setLineWidth(strokeWidth)
         ctx.setLineCap(.round)
