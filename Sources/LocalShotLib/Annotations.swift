@@ -484,6 +484,13 @@ public class CounterAnnotation: Annotation {
         self.color = color
     }
 
+    /// White, except on a badge so light that white would not show.
+    private var numberColor: NSColor {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return .white }
+        let luma = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+        return luma > 0.9 ? .black : .white
+    }
+
     public func draw(in ctx: CGContext, viewBounds: NSRect) {
         ctx.setFillColor(color.cgColor)
         ctx.fillEllipse(in: bounds)
@@ -493,7 +500,7 @@ public class CounterAnnotation: Annotation {
         let font = NSFont.systemFont(ofSize: 14, weight: .bold)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.white
+            .foregroundColor: numberColor
         ]
         let size = str.size(withAttributes: attrs)
         str.draw(
