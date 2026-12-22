@@ -1,11 +1,40 @@
 #!/bin/bash
 set -e
 
-BINARY="${1:-.build/release/localshot}"
-APP_NAME="${2:-LocalShot.app}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+BINARY="${1:-$REPO_DIR/.build/release/localshot}"
+APP_NAME="${2:-LocalShot.app}"
 APP_DIR="$REPO_DIR/$APP_NAME"
 VERSION="${3:-$(cat "$REPO_DIR/VERSION")}"
+
+# Every check runs before the rm below, so a failed run keeps the last good app.
+if [ ! -f "$BINARY" ]; then
+    echo "Error: no binary at $BINARY. Run: swift build -c release" >&2
+    exit 1
+fi
+
+# TCC stores the grant against `identifier com.localshot.app and certificate
+# leaf = H"<hash>"`. Ad-hoc has no leaf, so every rebuild reads as a new app and
+# macOS asks for Screen Recording again. Refuse ad-hoc unless it is asked for.
+if [ -z "${SIGN_IDENTITY:-}" ]; then
+    IDENTITIES="$(security find-identity -v -p codesigning \
+        | sed -n 's/^ *[0-9][0-9]*) [0-9A-F]* "\(.*\)"$/\1/p')"
+    COUNT="$(printf '%s' "$IDENTITIES" | grep -c . || true)"
+
+    if [ "$COUNT" = "1" ]; then
+        SIGN_IDENTITY="$IDENTITIES"
+    else
+        if [ "$COUNT" = "0" ]; then
+            echo "Error: no code signing identity found in your keychains." >&2
+        else
+            echo "Error: $COUNT code signing identities found, so pick one:" >&2
+            printf '%s\n' "$IDENTITIES" | sed 's/^/    /' >&2
+        fi
+        echo "  Choose one: SIGN_IDENTITY=\"My Identity\" bash scripts/bundle-app.sh" >&2
+        echo "  Ad-hoc:     SIGN_IDENTITY=- bash scripts/bundle-app.sh" >&2
+        exit 1
+    fi
+fi
 
 echo "Bundling $APP_NAME v$VERSION..."
 
@@ -61,29 +90,6 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
 </dict>
 </plist>
 PLIST
-
-# TCC stores the grant against `identifier com.localshot.app and certificate
-# leaf = H"<hash>"`. Ad-hoc has no leaf, so every rebuild reads as a new app and
-# macOS asks for Screen Recording again. Refuse ad-hoc unless it is asked for.
-IDENTITIES="$(security find-identity -v -p codesigning \
-    | sed -n 's/^ *[0-9][0-9]*) [0-9A-F]* "\(.*\)"$/\1/p')"
-COUNT="$(printf '%s' "$IDENTITIES" | grep -c . || true)"
-
-if [ -z "${SIGN_IDENTITY:-}" ] && [ "$COUNT" = "1" ]; then
-    SIGN_IDENTITY="$IDENTITIES"
-fi
-
-if [ -z "${SIGN_IDENTITY:-}" ]; then
-    if [ "$COUNT" = "0" ]; then
-        echo "Error: no code signing identity found in your keychains." >&2
-    else
-        echo "Error: $COUNT code signing identities found, so pick one:" >&2
-        printf '%s\n' "$IDENTITIES" | sed 's/^/    /' >&2
-    fi
-    echo "  Choose one: SIGN_IDENTITY=\"My Identity\" bash scripts/bundle-app.sh" >&2
-    echo "  Ad-hoc:     SIGN_IDENTITY=- bash scripts/bundle-app.sh" >&2
-    exit 1
-fi
 
 if [ "$SIGN_IDENTITY" = "-" ]; then
     echo "Signing ad-hoc. macOS will ask for Screen Recording again after every rebuild."
