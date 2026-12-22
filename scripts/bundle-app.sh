@@ -83,8 +83,6 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
     <string>LocalShot saves screenshots to your Desktop.</string>
     <key>LSUIElement</key>
     <true/>
-    <key>NSInputMonitoringUsageDescription</key>
-    <string>LocalShot needs Input Monitoring to respond to global hotkeys (Cmd+Shift+S, Cmd+Shift+A).</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsSuddenTermination</key>
