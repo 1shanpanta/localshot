@@ -16,6 +16,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var hasScreenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
     var requestScreenAccess: () -> Void = { CGRequestScreenCaptureAccess() }
     lazy var presentPermissionAlert: () -> Void = { [unowned self] in promptScreenRecording() }
+    lazy var presentCaptureFailureAlert: () -> Void = { [unowned self] in runCaptureFailureAlert() }
     lazy var grabScreen: (NSScreen) -> NSImage? = captureManager.captureScreen
     var presentSelection: (SelectionWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
     /// True if the user chose to discard.
@@ -65,9 +66,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         print("LocalShot running. Cmd+Shift+S (fullscreen), Cmd+Shift+A (area).")
 
-        // Trigger the system prompt on first launch. If later the user tries to
-        // capture and it still returns nil, captureFullScreen/captureArea will
-        // call promptScreenRecording() to guide them to System Settings.
+        // Trigger the system prompt on first launch. A capture without access
+        // later shows promptScreenRecording(), which leads to System Settings.
         if !CGPreflightScreenCaptureAccess() {
             print("Screen Recording: NOT granted — requesting")
             CGRequestScreenCaptureAccess()
@@ -78,8 +78,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Permission
 
-    /// True from the request for the guidance alert until the user closes it.
-    private var isPermissionAlertPending = false
+    /// True from the request for an alert about a capture until the user closes it.
+    private var isCaptureAlertPending = false
 
     /// Check Screen Recording TCC. If not granted, triggers the system prompt
     /// and shows our own guidance dialog. Returns true if already granted.
@@ -90,18 +90,32 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         requestScreenAccess()
 
         // Our alert explains the relaunch step that macOS's prompt glosses over.
-        requestPermissionAlert()
+        requestCaptureAlert(presentPermissionAlert)
         return false
     }
 
-    private func requestPermissionAlert() {
-        isPermissionAlertPending = true
+    private func requestCaptureAlert(_ present: @escaping () -> Void) {
+        isCaptureAlertPending = true
         // Not inside a main-queue block: the queue must drain while the alert is
         // open, so that presses made then are dropped and not stored for later.
         RunLoop.main.perform { [weak self] in
-            self?.presentPermissionAlert()
-            self?.isPermissionAlertPending = false
+            present()
+            self?.isCaptureAlertPending = false
         }
+    }
+
+    private func runCaptureFailureAlert() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        let alert = NSAlert()
+        alert.messageText = "LocalShot could not capture this display"
+        // Access can change while the app runs, so this does not rule out the permission.
+        alert.informativeText = "Try again. If it keeps failing, check LocalShot under Screen & System Audio Recording (Screen Recording on macOS 13 and 14) in System Settings, then reopen it."
+        alert.alertStyle = .warning
+        alert.runModal()
+
+        NSApp.setActivationPolicy(.accessory)
     }
 
     private func promptScreenRecording() {
@@ -112,11 +126,13 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let alert = NSAlert()
         alert.messageText = "Screen Recording Permission Required"
         alert.informativeText = """
-            LocalShot needs Screen Recording to capture windows — otherwise it only sees the wallpaper.
+            LocalShot needs Screen Recording to capture windows. Without it, it only sees the wallpaper.
 
             1. Click "Open Settings" below.
-            2. Enable LocalShot under Screen Recording. If it's already listed but toggled off (or present from an older build), remove it first, then relaunch LocalShot and re-grant.
+            2. Turn on LocalShot under Screen & System Audio Recording (Screen Recording on macOS 13 and 14).
             3. Quit LocalShot from the menu bar and reopen it. macOS only applies newly-granted Screen Recording permission on app restart.
+
+            If the switch is already on and captures still fail, remove LocalShot from the list, reopen it and turn it on again.
             """
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Open Settings")
@@ -168,7 +184,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// An open selection or alert must be finished first. A second overlay would
     /// strand the first one, and an overlay over an alert gets no events.
     private var isCaptureBlocked: Bool {
-        isCapturePending || isPermissionAlertPending || isReplaceAlertPending || isAskingToDiscard
+        isCapturePending || isCaptureAlertPending || isReplaceAlertPending || isAskingToDiscard
             || selectionWindow != nil || NSApp.modalWindow != nil
     }
 
@@ -180,7 +196,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // A held thumbnail is the only copy of its capture.
         guard isOverlayHeld, overlayWindow != nil else { return startCapture(then: handle) }
         isReplaceAlertPending = true
-        // Not inside a main-queue block, as in requestPermissionAlert.
+        // Not inside a main-queue block, as in requestCaptureAlert.
         RunLoop.main.perform { [weak self] in
             guard let self else { return }
             self.isReplaceAlertPending = false
@@ -210,7 +226,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
             guard let image = self.grabScreen(screen) else {
                 print("Capture returned nil")
-                self.requestPermissionAlert()
+                self.requestCaptureAlert(self.presentCaptureFailureAlert)
                 return
             }
             handle(image, screen)
