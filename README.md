@@ -87,7 +87,7 @@ Editor commands:
 | **⌘C** | Copy the annotated image to clipboard |
 | **⌘S** | Save the annotated image (file dialog) |
 | **⌘W** | Close the editor |
-| **Esc** | Deselect, or switch to Select tool |
+| **Esc** | Finish the text, deselect, or switch to the Select tool |
 
 ## Build from source
 
