@@ -47,6 +47,8 @@ mkdir -p "$APP_DIR/Contents/Resources"
 
 # Copy binary
 cp "$BINARY" "$APP_DIR/Contents/MacOS/localshot"
+# Debug symbols hold the absolute paths of the machine that built the binary.
+strip -S "$APP_DIR/Contents/MacOS/localshot"
 
 # Copy icon if it exists
 if [ -f "$REPO_DIR/resources/AppIcon.icns" ]; then
