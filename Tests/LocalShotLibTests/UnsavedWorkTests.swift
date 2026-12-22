@@ -5,6 +5,7 @@ import XCTest
 /// Drives the real overlay and editor. Alerts, the save panel and the pasteboard are replaced.
 final class UnsavedWorkTests: XCTestCase {
     private var app: AppDelegate!
+    private var activations: NotificationCenter!
     private var asked: [String] = []
     private var discard = false
     /// The app in front, or nil for LocalShot itself.
@@ -15,7 +16,9 @@ final class UnsavedWorkTests: XCTestCase {
         _ = NSApplication.shared
         asked = []
         discard = false
-        app = AppDelegate()
+        // A private center, so that a real app switch during a test changes nothing.
+        activations = NotificationCenter()
+        app = AppDelegate(activations: activations)
         app.hasScreenAccess = { true }
         app.grabScreen = { _ in makeImage(width: 200, height: 100) }
         app.confirmDiscard = { [unowned self] _, message in
@@ -297,6 +300,61 @@ final class UnsavedWorkTests: XCTestCase {
         XCTAssertTrue(isOnScreen(kept))
     }
 
+    func testCancelPutsTheEditorBackInFront() throws {
+        let editor = try annotatedEditor()
+        var activations = 0
+        app.activateApp = { activations += 1 }
+        let other = NSWindow(
+            contentRect: editor.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        defer { other.close() }
+
+        let cancels: [(String, () throws -> Void)] = [
+            ("close", { editor.performClose(nil) }),
+            ("quit", { XCTAssertEqual(self.quitReply, .terminateCancel) }),
+            ("replace", { try self.press("Annotate", in: try self.capture()) }),
+        ]
+        for (name, cancel) in cancels {
+            activations = 0
+            other.orderFront(nil)
+            XCTAssertTrue(NSApp.orderedWindows.first { $0 === editor || $0 === other } === other, name)
+            try cancel()
+            XCTAssertTrue(NSApp.orderedWindows.first { $0 === editor || $0 === other } === editor, name)
+            XCTAssertEqual(activations, 1, name)
+        }
+
+        discard = true
+        activations = 0
+        editor.performClose(nil)
+        XCTAssertEqual(activations, 0, "a discard brings nothing back")
+    }
+
+    func testTheDiscardAlertLeavesTheActivationPolicyAloneWhileAnEditorIsOpen() throws {
+        let before = NSApp.activationPolicy()
+        defer { NSApp.setActivationPolicy(before) }
+        NSApp.setActivationPolicy(.accessory)
+        var policies: [NSApplication.ActivationPolicy] = []
+        // A new delegate, so that the real alert code runs.
+        app = AppDelegate()
+        app.hasScreenAccess = { true }
+        app.grabScreen = { _ in makeImage(width: 200, height: 100) }
+        app.runAlert = { _ in
+            policies.append(NSApp.activationPolicy())
+            return .alertSecondButtonReturn
+        }
+
+        let editor = try annotatedEditor()
+        XCTAssertEqual(quitReply, .terminateCancel)
+        XCTAssertEqual(policies, [.accessory])
+
+        try canvas(of: editor).onCopyRequest?()
+        editor.performClose(nil)
+        _ = try keptThumbnail()
+        XCTAssertEqual(quitReply, .terminateCancel)
+        XCTAssertEqual(policies, [.accessory, .regular], "with no editor, the alert needs .regular")
+        XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+    }
+
     func testAnUntouchedThumbnailStillTimesOut() throws {
         app.overlayLifetime = 0.2
         let overlay = try capture()
@@ -382,6 +440,29 @@ final class UnsavedWorkTests: XCTestCase {
 
         second.performClose(nil)
         XCTAssertEqual(returnedTo, ["Slack"])
+    }
+
+    func testClosingTheEditorReturnsToTheAppTheUserUsedLast() throws {
+        let others = NSWorkspace.shared.runningApplications.filter {
+            $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        }
+        try XCTSkipIf(others.count < 2, "needs two other running apps")
+        func activate(_ running: NSRunningApplication) {
+            activations.post(
+                name: NSWorkspace.didActivateApplicationNotification, object: nil,
+                userInfo: [NSWorkspace.applicationUserInfoKey: running])
+        }
+        app.restorer = { [unowned self] running in
+            { [unowned self] in returnedTo.append("pid \(running.processIdentifier)") }
+        }
+        let editor = try openEditor()
+        activate(others[0])
+        activate(others[1])
+        // The user comes back to the editor.
+        activate(.current)
+
+        editor.performClose(nil)
+        XCTAssertEqual(returnedTo, ["pid \(others[1].processIdentifier)"])
     }
 
     func testClosingTheEditorInTheBackgroundLeavesTheFocusAlone() throws {
