@@ -303,6 +303,19 @@ public class AnnotationView: NSView, BlurImageProvider {
         }
     }
 
+    // With only a caret, the field editor disables Copy and the menu item does nothing,
+    // so the clipboard would keep its old content. AppKit asks the views before the menu.
+    override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
+           event.characters(byApplyingModifiers: .command)?.lowercased() == "c",
+           let editor = textField?.currentEditor() as? NSTextView,
+           editor.selectedRange().length == 0, !editor.hasMarkedText() {
+            onCopyRequest?()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override public func keyDown(with event: NSEvent) {
         let hasCmd = event.modifierFlags.contains(.command)
 
