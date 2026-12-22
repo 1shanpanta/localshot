@@ -68,3 +68,6 @@ public let defaultColors: [NSColor] = [
     NSColor.white,
     NSColor.black
 ]
+
+/// Spoken and tooltip names, in the order of `defaultColors`.
+let defaultColorNames = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "White", "Black"]
