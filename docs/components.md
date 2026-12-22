@@ -42,7 +42,7 @@ NSStatusItem in the macOS menu bar.
 |---|---|
 | Capture Full Screen | Cmd+Shift+S |
 | Capture Area | Cmd+Shift+A |
-| LocalShot version (disabled) | — |
+| LocalShot version (disabled) | none |
 | Quit | — |
 
 The version item reads `CFBundleShortVersionString`. A binary without a bundle does not show it.
