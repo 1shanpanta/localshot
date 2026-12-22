@@ -98,7 +98,13 @@ if [ "$SIGN_IDENTITY" = "-" ]; then
 else
     echo "Signing with: $SIGN_IDENTITY"
 fi
-codesign --force --sign "$SIGN_IDENTITY" --identifier com.localshot.app "$APP_DIR"
+# The notary service needs both options. HARDENED_RUNTIME=1 covers an identity
+# that is given as a SHA-1 hash, which the name match cannot see.
+SIGN_OPTIONS=()
+if [[ "$SIGN_IDENTITY" == "Developer ID Application"* || "${HARDENED_RUNTIME:-}" == "1" ]]; then
+    SIGN_OPTIONS=(--options runtime --timestamp)
+fi
+codesign --force "${SIGN_OPTIONS[@]}" --sign "$SIGN_IDENTITY" --identifier com.localshot.app "$APP_DIR"
 
 echo "Done: $APP_DIR"
 echo "Install: mkdir -p ~/Applications && rsync -a --delete \"$APP_DIR/\" ~/Applications/LocalShot.app/"
