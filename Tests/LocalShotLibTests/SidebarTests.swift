@@ -61,6 +61,37 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(highlightedTools, ["  Select"])
     }
 
+    /// The controls of the sidebar, in its own coordinates.
+    private func controlFrames(in window: NSWindow) throws -> [NSRect] {
+        let sidebar = try XCTUnwrap(window.contentView?.subviews.first { !($0 is AnnotationView) })
+        return buttons(in: window).map { $0.convert($0.bounds, to: sidebar) }
+    }
+
+    /// 1280x800 less the menu bar and a Dock, then less a large Dock, and a shorter screen.
+    func testTheEditorFitsTheVisibleAreaWithNoOverlappingControls() throws {
+        for height: CGFloat in [705, 647, 590] {
+            let visible = NSRect(x: 0, y: 70, width: 1280, height: height)
+            for size in [NSSize(width: 100, height: 100), NSSize(width: 1280, height: 800),
+                         NSSize(width: 400, height: 2000), NSSize(width: 3000, height: 200)] {
+                let window = AnnotationWindow(
+                    image: makeImage(width: Int(size.width), height: Int(size.height)), visibleFrame: visible)
+                defer { window.close() }
+                XCTAssertTrue(visible.contains(window.frame), "\(size) on \(height): \(window.frame)")
+
+                let content = try XCTUnwrap(window.contentView)
+                let sidebar = try XCTUnwrap(content.subviews.first { !($0 is AnnotationView) })
+                let frames = try controlFrames(in: window)
+                XCTAssertEqual(frames.count, 10 + 8 + 5 + 4)
+                for (index, frame) in frames.enumerated() {
+                    XCTAssertTrue(sidebar.bounds.contains(frame), "\(frame) on \(height)")
+                    for other in frames.dropFirst(index + 1) {
+                        XCTAssertFalse(frame.intersects(other), "\(frame) and \(other) on \(height)")
+                    }
+                }
+            }
+        }
+    }
+
     func testTheRingShowsOnTheWhiteSwatch() throws {
         let white = try XCTUnwrap(swatches.first { $0.tag == defaultColors.firstIndex(of: .white) })
         white.performClick(nil)
