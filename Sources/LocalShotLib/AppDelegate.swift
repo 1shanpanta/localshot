@@ -12,6 +12,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // What the capture flow takes from the system. Tests replace these.
     var hasScreenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
+    var requestScreenAccess: () -> Void = { CGRequestScreenCaptureAccess() }
+    lazy var presentPermissionAlert: () -> Void = { [unowned self] in promptScreenRecording() }
     lazy var grabScreen: (NSScreen) -> NSImage? = captureManager.captureScreen
     var presentSelection: (SelectionWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
 
@@ -57,26 +59,30 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Permission
 
-    /// Tracks whether we've already shown the guidance alert this session so
-    /// we don't pop it on every hotkey press while the user is in settings.
-    private var screenRecordingPromptShown = false
+    /// True from the request for the guidance alert until the user closes it.
+    private var isPermissionAlertPending = false
 
     /// Check Screen Recording TCC. If not granted, triggers the system prompt
     /// and shows our own guidance dialog. Returns true if already granted.
-    @discardableResult
     private func ensureScreenRecordingOrPrompt() -> Bool {
         if hasScreenAccess() { return true }
 
         // Triggers the system prompt the first time, no-op afterwards.
-        CGRequestScreenCaptureAccess()
+        requestScreenAccess()
 
-        // Show our own alert once per session — it explains the relaunch step
-        // that macOS's prompt glosses over.
-        if !screenRecordingPromptShown {
-            screenRecordingPromptShown = true
-            promptScreenRecording()
-        }
+        // Our alert explains the relaunch step that macOS's prompt glosses over.
+        requestPermissionAlert()
         return false
+    }
+
+    private func requestPermissionAlert() {
+        isPermissionAlertPending = true
+        // Not inside a main-queue block: the queue must drain while the alert is
+        // open, so that presses made then are dropped and not stored for later.
+        RunLoop.main.perform { [weak self] in
+            self?.presentPermissionAlert()
+            self?.isPermissionAlertPending = false
+        }
     }
 
     private func promptScreenRecording() {
@@ -143,7 +149,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// An open selection or alert must be finished first. A second overlay would
     /// strand the first one, and an overlay over an alert gets no events.
     private var isCaptureBlocked: Bool {
-        isCapturePending || selectionWindow != nil || NSApp.modalWindow != nil
+        isCapturePending || isPermissionAlertPending || selectionWindow != nil || NSApp.modalWindow != nil
     }
 
     private func capture(then handle: @escaping (NSImage, NSScreen) -> Void) {
@@ -164,7 +170,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
             guard let image = self.grabScreen(screen) else {
                 print("Capture returned nil")
-                self.promptScreenRecording()
+                self.requestPermissionAlert()
                 return
             }
             handle(image, screen)
