@@ -303,6 +303,19 @@ public class AnnotationView: NSView, BlurImageProvider {
         }
     }
 
+    // With only a caret, the field editor disables Copy and the menu item does nothing,
+    // so the clipboard would keep its old content. AppKit asks the views before the menu.
+    override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
+           event.characters(byApplyingModifiers: .command)?.lowercased() == "c",
+           let editor = textField?.currentEditor() as? NSTextView,
+           editor.selectedRange().length == 0, !editor.hasMarkedText() {
+            onCopyRequest?()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override public func keyDown(with event: NSEvent) {
         let hasCmd = event.modifierFlags.contains(.command)
 
@@ -392,7 +405,12 @@ public class AnnotationView: NSView, BlurImageProvider {
         field.isBordered = true
         field.focusRingType = .none
         field.isEditable = true
-        field.placeholderString = "Type here..."
+        // The field sits on the screenshot, where the system placeholder color of dark
+        // mode does not show on a light image.
+        field.placeholderAttributedString = NSAttributedString(
+            string: "Type here...",
+            attributes: [.font: NSFont.systemFont(ofSize: activeFontSize, weight: .bold),
+                         .foregroundColor: activeColor.withAlphaComponent(0.5)])
         field.target = self
         field.action = #selector(textFieldDone(_:))
         field.cell?.sendsActionOnEndEditing = true
@@ -400,6 +418,14 @@ public class AnnotationView: NSView, BlurImageProvider {
         addSubview(field)
         window?.makeFirstResponder(field)
         textField = field
+        layoutTextField()
+        // Marked text of an input method posts no text change, only this.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(textSelectionDidChange(_:)),
+            name: NSTextView.didChangeSelectionNotification, object: field.currentEditor())
+    }
+
+    @objc private func textSelectionDidChange(_ notification: Notification) {
         layoutTextField()
     }
 
@@ -454,6 +480,8 @@ public class AnnotationView: NSView, BlurImageProvider {
         // Removing the field ends editing, which sends this action a second time.
         guard sender === textField else { return }
         textField = nil
+        // The window gives the same field editor to the next field.
+        NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
 
         let text = sender.stringValue
         if !text.isEmpty {

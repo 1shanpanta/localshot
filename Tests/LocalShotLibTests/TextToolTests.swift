@@ -82,6 +82,49 @@ final class TextToolTests: XCTestCase {
         XCTAssertFalse(canvas.view.hasUnsavedChanges)
     }
 
+    func testAJapaneseWordNearTheRightEdgeShowsWholeBeforeItIsConfirmed() throws {
+        let canvas = Canvas(image: makeImage(width: 400, height: 300), size: NSSize(width: 400, height: 300))
+        canvas.view.activeTool = .text
+        canvas.click(NSPoint(x: 370, y: 150))
+        let field = try XCTUnwrap(canvas.field)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        let word = "スクリーンショット"
+        // One character at a time, as an input method adds them.
+        for count in 1...word.count {
+            editor.setMarkedText(
+                String(word.prefix(count)), selectedRange: NSRange(location: count, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+
+        let width = word.size(withAttributes: [.font: try XCTUnwrap(field.font)]).width
+        // The part of the editor that is on screen, neither scrolled away nor past the view.
+        let shown = editor.convert(editor.visibleRect, to: canvas.view).intersection(canvas.view.bounds)
+        XCTAssertGreaterThanOrEqual(shown.width, width)
+        XCTAssertEqual(editor.markedRange(), NSRange(location: 0, length: word.count))
+        XCTAssertIdentical(field.currentEditor(), editor)
+    }
+
+    func testThePlaceholderShowsOnAWhiteImageInDarkMode() throws {
+        let white = makeImage(width: 400, height: 300) { ctx in
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+        }
+        let canvas = Canvas(image: white, size: NSSize(width: 400, height: 300))
+        canvas.window.appearance = NSAppearance(named: .darkAqua)
+        canvas.view.activeTool = .text
+        canvas.click(NSPoint(x: 100, y: 150))
+
+        let view = canvas.view
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let pixels = Pixels(try XCTUnwrap(rep.cgImage))
+        // The placeholder is half of the red text color, so its green falls well below white.
+        let reddish = (0..<pixels.height).reduce(0) { count, y in
+            count + (0..<pixels.width).filter { pixels.red($0, y) > 200 && pixels.green($0, y) < 220 }.count
+        }
+        XCTAssertGreaterThan(reddish, 50)
+    }
+
     func testTextInTheMiddleIsAtTheClick() throws {
         let size = NSSize(width: 400, height: 300)
         let bounds = try assertTextStaysPut(image: size, view: size, click: NSPoint(x: 100, y: 150))

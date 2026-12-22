@@ -49,6 +49,8 @@ struct Pixels {
 
     func red(_ x: Int, _ y: Int) -> Int { Int(bytes[(y * width + x) * 4]) }
 
+    func green(_ x: Int, _ y: Int) -> Int { Int(bytes[(y * width + x) * 4 + 1]) }
+
     /// Pixels that are not black.
     var lit: Int {
         stride(from: 0, to: bytes.count, by: 4).filter { bytes[$0] > 40 || bytes[$0 + 1] > 40 || bytes[$0 + 2] > 40 }.count
