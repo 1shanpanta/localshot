@@ -214,10 +214,7 @@ private class ClickableImageView: NSImageView, NSDraggingSource {
               let png = bitmap.representation(using: .png, properties: [:]) else {
             return nil
         }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let filename = "LocalShot \(formatter.string(from: Date())).png"
-        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(filename)
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(screenshotFilename())
         do {
             try png.write(to: url)
             return url

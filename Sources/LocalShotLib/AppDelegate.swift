@@ -295,10 +295,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 // MARK: - Shared Helpers
 
-func screenshotFilename() -> String {
-    let formatter = DateFormatter()
+/// The locale is fixed so that the user's region cannot change the calendar or the digits.
+func screenshotFilename(for date: Date = Date(), formatter: DateFormatter = DateFormatter()) -> String {
+    formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-    return "LocalShot \(formatter.string(from: Date())).png"
+    return "LocalShot \(formatter.string(from: date)).png"
 }
 
 extension NSImage {
