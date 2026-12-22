@@ -241,8 +241,22 @@ public class AnnotationView: NSView, BlurImageProvider {
         didEdit()
     }
 
+    /// Counts the edits, so that a save can tell which state it wrote.
+    private(set) var revision = 0
+    private var savedRevision = 0
+
+    /// An empty canvas has nothing to lose, also after an undo or a clear.
+    var hasUnsavedChanges: Bool {
+        hasPendingText || (revision != savedRevision && !annotations.isEmpty)
+    }
+
+    func markSaved(_ revision: Int) {
+        savedRevision = revision
+    }
+
     /// Every change to the annotations ends here, undo included.
     private func didEdit() {
+        revision += 1
         needsDisplay = true
         onAnnotationsChanged?()
     }
@@ -262,6 +276,26 @@ public class AnnotationView: NSView, BlurImageProvider {
     // Callbacks for window-level actions
     public var onCopyRequest: (() -> Void)?
     public var onSaveRequest: (() -> Void)?
+
+    // The main menu sends these up the responder chain. The open text field answers
+    // the ones it knows before they get here.
+
+    @objc func saveDocument(_ sender: Any?) {
+        onSaveRequest?()
+    }
+
+    @objc func copy(_ sender: Any?) {
+        onCopyRequest?()
+    }
+
+    @objc func undo(_ sender: Any?) {
+        // A text view does not answer this action, so the typing undo is sent on here.
+        if let editor = textField?.currentEditor() as? NSTextView {
+            editor.undoManager?.undo()
+        } else {
+            undo()
+        }
+    }
 
     override public func keyDown(with event: NSEvent) {
         let hasCmd = event.modifierFlags.contains(.command)
