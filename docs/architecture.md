@@ -9,7 +9,9 @@ Native macOS screenshot tool built with Swift + AppKit. Menu bar app with screen
 - **Capture:** CGWindowListCreateImage (native macOS API)
 - **Hotkey:** CGEventTap (defaultTap) — consumes the keystroke so the focused app never sees ⌘⇧S/⌘⇧A
 - **Build:** Swift Package Manager (two-target: lib + executable)
-- **Bundle:** scripts/bundle-app.sh creates .app with Info.plist + codesign (stable Apple Development identity so TCC keeps grants across rebuilds)
+- **Bundle:** `scripts/bundle-app.sh` makes the .app with Info.plist, strips debug symbols and signs it. A stable identity keeps the TCC grant between rebuilds
+- **Release:** `scripts/release.sh` makes an Apple silicon DMG, signs it with a Developer ID and notarizes it
+- **Version:** the `VERSION` file
 - **Install:** `~/Applications/LocalShot.app` (user-level, no admin needed). Reinstall via `rsync -a --delete` to preserve the bundle inode
 
 ## Package Structure
