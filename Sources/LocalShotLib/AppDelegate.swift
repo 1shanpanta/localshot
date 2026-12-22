@@ -30,6 +30,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             onAreaSelect: { [weak self] in
                 DispatchQueue.main.async { self?.captureArea() }
+            },
+            onFailure: { [weak self] shortcuts in
+                // Not inside a main-queue block: the queue must drain while the alert is open.
+                RunLoop.main.perform { self?.reportHotkeyFailure(shortcuts) }
             }
         )
 
@@ -103,6 +107,21 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         default:
             break
         }
+    }
+
+    // MARK: - Hotkeys
+
+    private func reportHotkeyFailure(_ shortcuts: [String]) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        let alert = NSAlert()
+        alert.messageText = "LocalShot could not register \(shortcuts.joined(separator: " and "))"
+        alert.informativeText = "Capture from the LocalShot menu bar icon. To use the shortcut, quit the app that holds it, then reopen LocalShot."
+        alert.alertStyle = .warning
+        alert.runModal()
+
+        NSApp.setActivationPolicy(.accessory)
     }
 
     // MARK: - Capture
