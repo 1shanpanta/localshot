@@ -21,15 +21,19 @@ Built with Swift + AppKit. No Electron, no WebViews. Menu bar app, no Dock icon,
 
 ## Install
 
-Download or clone, then:
+LocalShot needs a Mac with Apple silicon, macOS 13 or later, and Xcode or its Command Line Tools.
+
+Download or clone the repository. Then run this in its folder:
 
 ```bash
-swift build -c release
-bash scripts/bundle-app.sh
-mkdir -p ~/Applications
-rsync -a --delete LocalShot.app/ ~/Applications/LocalShot.app/
+swift build -c release &&
+SIGN_IDENTITY=- bash scripts/bundle-app.sh &&
+mkdir -p ~/Applications &&
+rsync -a --delete LocalShot.app/ ~/Applications/LocalShot.app/ &&
 open ~/Applications/LocalShot.app
 ```
+
+`SIGN_IDENTITY=-` signs the app ad-hoc, so you need no certificate. With an ad-hoc signature, macOS asks for permission again after each rebuild. To keep the permission, [sign with your own identity](#signing).
 
 The app lives in your menu bar (viewfinder icon).
 
@@ -93,18 +97,41 @@ swift build
 .build/debug/localshot
 
 # Release build + .app bundle
-swift build -c release
-bash scripts/bundle-app.sh
+swift build -c release &&
+SIGN_IDENTITY=- bash scripts/bundle-app.sh
 ```
 
-The bundle script signs with the first code signing identity in your keychains. Set `SIGN_IDENTITY` to choose another one, or `SIGN_IDENTITY=-` to sign ad-hoc:
+The version comes from the `VERSION` file. The menu shows it.
+
+### Signing
+
+The bundle script chooses an identity by itself only when your keychains hold exactly one. With no identity, or with more than one, set `SIGN_IDENTITY`:
 
 ```bash
 security find-identity -v -p codesigning        # list what you have
 SIGN_IDENTITY="My Identity" bash scripts/bundle-app.sh
 ```
 
-Any stable identity works, including a self-signed one you make in Keychain Access. An Apple Developer ID is needed only to distribute the app to other machines. Without a stable identity, macOS asks for Screen Recording permission again after every rebuild, so the script stops instead of signing ad-hoc by accident.
+A stable identity keeps the Screen Recording permission between rebuilds. A self-signed certificate from Keychain Access is sufficient for your own Mac.
+
+### Make a DMG
+
+The DMG holds the app and a link to the Applications folder. To test the layout without a certificate:
+
+```bash
+bash scripts/release.sh --unsigned
+```
+
+A release for other Macs needs a Developer ID Application certificate and an App Store Connect API key. The script signs, notarizes, staples and checks the DMG:
+
+```bash
+ASC_KEY_PATH=path/to/key.p8 \
+ASC_KEY_ID=YOUR_KEY_ID \
+ASC_ISSUER_ID=YOUR_ISSUER_ID \
+bash scripts/release.sh
+```
+
+If the certificate is not in your keychain, also set `SIGN_P12_PATH` and `SIGN_P12_PASSWORD`. The script imports the `.p12` into a temporary keychain and removes that keychain when it stops. The comment at the top of `scripts/release.sh` lists all variables. The result is in `dist/`.
 
 ## Tech stack
 
@@ -120,7 +147,7 @@ See `docs/architecture.md`, `docs/components.md`, `docs/data-model.md` for deep 
 
 - Not a drop-in CleanShot X replacement yet — no scrolling capture, no OCR, no video recording, no cloud upload, no GIF creation.
 - Not sandboxed — that's intentional. A screenshot tool with global hotkeys by definition can't be sandboxed.
-- Not universal (arm64-only currently). Open a PR if you need x86_64.
+- Not universal. The build is for Apple silicon only. Open a PR if you need x86_64.
 
 ## Roadmap
 
@@ -129,14 +156,14 @@ See `docs/architecture.md`, `docs/components.md`, `docs/data-model.md` for deep 
 - [ ] Freehand stroke smoothing (Catmull-Rom)
 - [ ] Custom colors (beyond the 8 presets)
 - [ ] Shutter sound on capture (opt-in)
-- [ ] Migrate to `ScreenCaptureKit` (silences `CGWindowList*` deprecation; macOS 14+)
+- [ ] Migrate to `ScreenCaptureKit` (replaces `CGWindowListCreateImage`; macOS 14+)
 - [ ] Universal binary (arm64 + x86_64)
 - [ ] Export as GIF / video
 
 ## Known limitations
 
 - **Input Monitoring re-prompt on rebuild if codesign identity changes** — rebuilds signed with a different certificate register as a new app to TCC. Use the same developer identity (or ad-hoc sign consistently) to persist the permission.
-- **`CGWindowListCreateImage` is deprecated on macOS 14+** — still works fine today; migration to `ScreenCaptureKit` is on the roadmap.
+- **`CGWindowListCreateImage` is obsolete in the macOS 15 SDK.** A build with a deployment target of macOS 15 or later fails, so the target stays at macOS 13. The roadmap has the move to `ScreenCaptureKit`.
 
 ## Contributing
 
