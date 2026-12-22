@@ -22,7 +22,8 @@ public class QuickOverlayWindow: NSPanel {
 
         let thumbW: CGFloat = 300
         let imgAspect = image.size.height / max(image.size.width, 1)
-        let thumbH = thumbW * min(imgAspect, 0.75)
+        // The thumbnail is the only drag source, so a wide capture still needs a height to grab.
+        let thumbH = max(thumbW * min(imgAspect, 0.75), 60)
         let barH: CGFloat = 44
         let totalH = thumbH + barH
         let padding: CGFloat = 16
