@@ -60,7 +60,7 @@ Package.swift
 ## Unsaved Work
 - The app asks before a close, a quit or a new capture in the editor discards unsaved annotations or typed text
 - A thumbnail is kept (no auto-close) after a failed save, or after Cancel on the question from Annotate
-- The app asks before a quit discards a kept thumbnail. A new capture replaces it without a question
+- The app asks before a quit or a new capture discards a kept thumbnail
 
 ## Annotation System
 - Protocol-based: each annotation type implements `draw(in:)`, `hitTest(point:)`, `move(by:)`

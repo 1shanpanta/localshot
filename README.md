@@ -14,7 +14,7 @@ Built with Swift + AppKit. No Electron, no WebViews. Menu bar app, no Dock icon,
 
 - **Capture** — full screen or drag-to-select area, with a crosshair overlay and live pixel dimensions
 - **Quick overlay**: a floating thumbnail appears after every capture with one-click **Copy / Annotate / Save**. **Save** writes a PNG to your Desktop. You can drag the thumbnail into another app. The thumbnail closes after 5 seconds without the pointer on it, and that discards the capture
-- **Unsaved work**: the app asks before a close, a quit or a new capture in the editor discards unsaved annotations. After a failed save, the thumbnail stays until you act on it or take a new capture
+- **Unsaved work**: the app asks before a close, a quit or a new capture in the editor discards unsaved annotations. After a failed save, the thumbnail stays until you act on it
 - **Annotation editor** — rectangles, ellipses, arrows, lines, text, freehand, highlight, pixel-blur (real pixel sampling, not a generic mosaic), and numbered counter badges
 - **Keyboard-first** — every tool has a single-key shortcut; capture hotkeys work while any other app is focused
 - **Multi-monitor aware** — capture, selection, and overlay all follow the screen your cursor is on

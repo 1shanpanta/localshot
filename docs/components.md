@@ -116,7 +116,7 @@ NSPanel floating thumbnail in bottom-right corner. Shown immediately after captu
 
 **Behavior:**
 - Auto-closes after 5 seconds (paused while cursor is over the overlay)
-- Kept (no auto-close) after a failed save, or after Cancel on the question from Annotate. A new capture still replaces it
+- Kept (no auto-close) after a failed save, or after Cancel on the question from Annotate. The app asks before a new capture replaces it
 - Fade + 20pt slide-up animation on appear
 - `.nonactivatingPanel` so opening it doesn't steal focus from your current app
 
