@@ -9,7 +9,11 @@ public class ScreenCaptureManager {
     /// origin, relative to the primary display) into CG global coordinates
     /// (top-left origin, also relative to the primary display).
     public func captureScreen(_ screen: NSScreen) -> NSImage? {
-        let rect = Self.cgRect(for: screen)
+        // The primary display is the one whose NSScreen origin is (0,0).
+        let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero })
+            ?? NSScreen.screens.first
+            ?? screen
+        let rect = Self.cgRect(for: screen.frame, primaryHeight: primary.frame.height)
         guard let cgImage = CGWindowListCreateImage(
             rect,
             .optionOnScreenOnly,
@@ -30,18 +34,13 @@ public class ScreenCaptureManager {
         return NSImage(cgImage: cgImage, size: rect.size)
     }
 
-    /// The primary display is the one whose NSScreen origin is (0,0).
-    /// CG global coords have origin at the top-left of that display.
-    private static func cgRect(for screen: NSScreen) -> CGRect {
-        let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero })
-            ?? NSScreen.screens.first
-            ?? screen
-        let primaryHeight = primary.frame.height
-        return CGRect(
-            x: screen.frame.origin.x,
-            y: primaryHeight - screen.frame.origin.y - screen.frame.height,
-            width: screen.frame.width,
-            height: screen.frame.height
+    /// CG global coords have origin at the top-left of the primary display.
+    static func cgRect(for screenFrame: CGRect, primaryHeight: CGFloat) -> CGRect {
+        CGRect(
+            x: screenFrame.origin.x,
+            y: primaryHeight - screenFrame.origin.y - screenFrame.height,
+            width: screenFrame.width,
+            height: screenFrame.height
         )
     }
 }

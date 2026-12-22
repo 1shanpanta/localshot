@@ -2,12 +2,15 @@ import AppKit
 
 /// Transparent fullscreen overlay for area selection with crosshair and drag-to-select
 public class SelectionWindow: NSPanel {
+    private let onCancelled: () -> Void
+
     public init(
         screenshot: NSImage,
         screen: NSScreen,
         onSelected: @escaping (NSImage) -> Void,
         onCancelled: @escaping () -> Void
     ) {
+        self.onCancelled = onCancelled
         super.init(
             contentRect: screen.frame,
             // Non-activating: it takes keys and clicks while another app is active.
@@ -28,23 +31,42 @@ public class SelectionWindow: NSPanel {
         self.hasShadow = false
         self.setFrame(screen.frame, display: false)
 
+        let frame = NSRect(origin: .zero, size: screen.frame.size)
+        let cgImage = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil)
+
+        // The screenshot is a layer below the selection, so that a drag does not paint it again.
+        let backdrop = NSView(frame: frame)
+        backdrop.layer = CALayer()
+        backdrop.wantsLayer = true
+        backdrop.layer?.contents = cgImage
+
         let view = SelectionView(
-            frame: NSRect(origin: .zero, size: screen.frame.size),
-            screenshot: screenshot,
+            frame: frame,
+            cgImage: cgImage,
             onSelected: onSelected,
             onCancelled: onCancelled
         )
-        self.contentView = view
+        let content = NSView(frame: frame)
+        content.wantsLayer = true
+        content.addSubview(backdrop)
+        content.addSubview(view)
+        self.contentView = content
         // Otherwise Esc goes to the window, not the view, until the first click.
         self.makeFirstResponder(view)
     }
 
     override public var canBecomeKey: Bool { true }
     override public var canBecomeMain: Bool { true }
+
+    override public func resignKey() {
+        super.resignKey()
+        // Esc cannot reach a window without key focus. Async, because orderOut and close also come here.
+        DispatchQueue.main.async { [weak self] in self?.onCancelled() }
+    }
 }
 
 private class SelectionView: NSView {
-    private let screenshot: NSImage
+    private let cgImage: CGImage?
     private let onSelected: (NSImage) -> Void
     private let onCancelled: () -> Void
 
@@ -55,11 +77,11 @@ private class SelectionView: NSView {
 
     init(
         frame: NSRect,
-        screenshot: NSImage,
+        cgImage: CGImage?,
         onSelected: @escaping (NSImage) -> Void,
         onCancelled: @escaping () -> Void
     ) {
-        self.screenshot = screenshot
+        self.cgImage = cgImage
         self.onSelected = onSelected
         self.onCancelled = onCancelled
         super.init(frame: frame)
@@ -82,25 +104,19 @@ private class SelectionView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
-        // Draw the screenshot as background
-        if let cgImage = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            ctx.draw(cgImage, in: bounds)
-        }
-
-        // Dark overlay
+        // Dark overlay. The view starts transparent, so copy gives the same pixels as a
+        // blend, and a blend of this many pixels is too slow for a drag.
+        ctx.saveGState()
+        ctx.setBlendMode(.copy)
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.35).cgColor)
         ctx.fill(bounds)
+        ctx.restoreGState()
 
         if isDragging {
             let selRect = normalizedRect
 
             // Clear the selection area (show screenshot through)
-            ctx.saveGState()
-            if let cgImage = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-                ctx.clip(to: selRect)
-                ctx.draw(cgImage, in: bounds)
-            }
-            ctx.restoreGState()
+            ctx.clear(selRect)
 
             // Selection border
             ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.9).cgColor)
@@ -108,7 +124,7 @@ private class SelectionView: NSView {
             ctx.stroke(selRect)
 
             // Dimension label
-            if let cgImage = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            if let cgImage {
                 let crop = pixelCropRect(for: selRect, in: cgImage)
                 drawDimensionLabel(ctx: ctx, text: "\(Int(crop.width)) x \(Int(crop.height))", at: selRect)
             }
@@ -219,7 +235,7 @@ private class SelectionView: NSView {
         }
 
         // Crop the screenshot to the selected area
-        guard let cgImage = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        guard let cgImage else { return }
         let cropRect = pixelCropRect(for: selRect, in: cgImage)
         guard cropRect.width > 0, cropRect.height > 0,
               let cropped = cgImage.cropping(to: cropRect) else { return }
