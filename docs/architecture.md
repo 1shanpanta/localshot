@@ -7,7 +7,7 @@ Native macOS screenshot tool built with Swift + AppKit. Menu bar app with screen
 - **Language:** Swift 5.9
 - **UI:** AppKit (NSStatusItem, NSWindow, NSView, Core Graphics)
 - **Capture:** CGWindowListCreateImage (native macOS API)
-- **Hotkey:** CGEventTap (defaultTap) — consumes the keystroke so the focused app never sees ⌘⇧S/⌘⇧A
+- **Hotkey:** Carbon RegisterEventHotKey. The focused app does not receive ⌘⇧S/⌘⇧A
 - **Build:** Swift Package Manager (two-target: lib + executable)
 - **Bundle:** scripts/bundle-app.sh creates .app with Info.plist + codesign (stable Apple Development identity so TCC keeps grants across rebuilds)
 - **Install:** `~/Applications/LocalShot.app` (user-level, no admin needed). Reinstall via `rsync -a --delete` to preserve the bundle inode
@@ -32,7 +32,7 @@ Package.swift
 | `main.swift` | Entry point, NSApplication setup |
 | `AppDelegate.swift` | Coordinator: capture flow, clipboard, save |
 | `StatusBarController.swift` | NSStatusItem, context menu, template icon |
-| `HotkeyManager.swift` | CGEventTap that consumes Cmd+Shift+S / Cmd+Shift+A globally |
+| `HotkeyManager.swift` | Carbon hot keys for Cmd+Shift+S / Cmd+Shift+A |
 | `ScreenCaptureManager.swift` | CGWindowListCreateImage wrapper |
 | `SelectionWindow.swift` | Transparent fullscreen overlay, drag-to-select |
 | `AnnotationTool.swift` | Tool enum, icon drawing, shortcuts, colors |
@@ -40,10 +40,10 @@ Package.swift
 | `AnnotationView.swift` | Custom NSView: renders image + annotations, handles mouse |
 | `AnnotationWindow.swift` | Editor window with sidebar toolbar |
 | `QuickOverlayWindow.swift` | Floating thumbnail with copy/annotate/save buttons |
+| `DragFiles.swift` | Temp PNG files of a thumbnail drag: write, delete, launch sweep |
 
 ## Permissions
 - **Screen Recording:** checked on launch via `CGPreflightScreenCaptureAccess()`, prompts via `CGRequestScreenCaptureAccess()`. Re-checked before each capture.
-- **Input Monitoring:** checked in HotkeyManager via `CGPreflightListenEventAccess()`, needed for global hotkey events.
 
 ## Capture Flow
 1. User presses Cmd+Shift+S or Cmd+Shift+A (or clicks the matching menu item)

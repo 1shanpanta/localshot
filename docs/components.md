@@ -1,6 +1,6 @@
 # LocalShot Components
 
-Native macOS screenshot + annotation tool. Swift 5.9, AppKit, CoreGraphics, QuartzCore, Carbon (for HIToolbox keycodes). macOS 13+.
+Native macOS screenshot + annotation tool. Swift 5.9, AppKit, CoreGraphics, QuartzCore, Carbon (hot keys and keyboard layouts). macOS 13+.
 
 ---
 
@@ -48,16 +48,17 @@ NSStatusItem in the macOS menu bar.
 
 ## HotkeyManager
 
-`CGEventTap` on `.cgSessionEventTap` with `.defaultTap` options, so LocalShot can **consume** the matching keyDown — the focused app never receives Cmd+Shift+S / Cmd+Shift+A. Plain `NSEvent` monitors cannot consume events, which is why this replaced the earlier monitor-based implementation.
+Carbon `RegisterEventHotKey`. The focused app does not receive the keystroke, and no privacy permission is necessary.
 
-Filters to `[.maskCommand, .maskShift]` exactly (rejects Ctrl/Option to stay out of the way), drops auto-repeat, and debounces fires to 500ms. Self-heals from `tapDisabledByTimeout` / `tapDisabledByUserInput` by re-enabling the tap.
+- The key code of each hot key is the key that types `s` or `a` on the current keyboard layout.
+- A layout change registers the hot keys again.
+- A failed registration shows an alert.
+- Presses are debounced to 500 ms.
 
-Requires the **Input Monitoring** TCC permission (`NSInputMonitoringUsageDescription`).
-
-| Action | Shortcut | keyCode |
-|---|---|---|
-| Capture Full Screen | Cmd+Shift+S | 1 |
-| Capture Area | Cmd+Shift+A | 0 |
+| Action | Shortcut |
+|---|---|
+| Capture Full Screen | Cmd+Shift+S |
+| Capture Area | Cmd+Shift+A |
 
 ---
 
@@ -95,7 +96,7 @@ NSPanel floating thumbnail in bottom-right corner. Shown immediately after captu
 
 **Thumbnail interactions:**
 - **Click** — opens the annotation editor
-- **Drag-out** — initiates an `NSDraggingSession` with a temp PNG file URL on the pasteboard, so you can drop the screenshot into Claude Code, Slack, Messages, Finder, mail composers, etc. Click vs drag is disambiguated by a 4pt movement threshold
+- **Drag-out** — initiates an `NSDraggingSession` with a temp PNG file URL on the pasteboard, so you can drop the screenshot into Claude Code, Slack, Messages, Finder, mail composers, etc. Click vs drag is disambiguated by a 4pt movement threshold. The temp file is in `$TMPDIR/LocalShot` (`DragFiles.swift`): a drag that is dropped nowhere deletes it at once, and each launch deletes files older than one day
 
 **Behavior:**
 - Auto-closes after 5 seconds (paused while cursor is over the overlay)
