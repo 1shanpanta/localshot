@@ -301,6 +301,10 @@ public class AnnotationView: NSView, BlurImageProvider {
     }
 
     @objc private func textFieldDone(_ sender: NSTextField) {
+        // Removing the field ends editing, which sends this action a second time.
+        guard sender === textField else { return }
+        textField = nil
+
         let text = sender.stringValue
         if !text.isEmpty {
             let origin = NSPoint(x: sender.frame.origin.x, y: sender.frame.origin.y)
@@ -309,13 +313,14 @@ public class AnnotationView: NSView, BlurImageProvider {
             onAnnotationsChanged?()
         }
         sender.removeFromSuperview()
-        textField = nil
         // Restore canvas as first responder so editor shortcuts (Cmd+S, tool
         // keys) work immediately after committing text — without this, the
         // window has no first responder until the user clicks the canvas.
         window?.makeFirstResponder(self)
         needsDisplay = true
     }
+
+    var hasPendingText: Bool { textField?.stringValue.isEmpty == false }
 
     private func commitTextEditing() {
         if let field = textField {
@@ -325,42 +330,54 @@ public class AnnotationView: NSView, BlurImageProvider {
 
     // MARK: - Export
 
-    /// Render the view to an NSImage (for copy/save)
+    /// Render the image and annotations for copy/save, at the pixel size and color
+    /// space of the capture. The point size stays, so Retina output keeps its scale.
     public func exportImage() -> NSImage? {
-        guard let image = image else { return nil }
-        let imgSize = image.size
+        commitTextEditing()
+        guard let image = image,
+              let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let ctx = Self.bitmapContext(matching: source) else { return nil }
+        let pixelRect = CGRect(x: 0, y: 0, width: source.width, height: source.height)
 
-        let exportImage = NSImage(size: imgSize)
-        exportImage.lockFocus()
+        ctx.draw(source, in: pixelRect)
 
-        guard let ctx = NSGraphicsContext.current?.cgContext else {
-            exportImage.unlockFocus()
-            return nil
-        }
-
-        image.draw(in: NSRect(origin: .zero, size: imgSize), from: .zero, operation: .sourceOver, fraction: 1.0)
-
-        // Scale annotations from view coords to image coords
+        // Scale annotations from view coords to pixel coords
         let viewRect = imageDrawRect
-        let scaleX = imgSize.width / viewRect.width
-        let scaleY = imgSize.height / viewRect.height
+        ctx.scaleBy(x: pixelRect.width / viewRect.width, y: pixelRect.height / viewRect.height)
+        ctx.translateBy(x: -viewRect.origin.x, y: -viewRect.origin.y)
 
-        ctx.saveGState()
-        ctx.translateBy(x: -viewRect.origin.x * scaleX, y: -viewRect.origin.y * scaleY)
-        ctx.scaleBy(x: scaleX, y: scaleY)
+        // Selection handles are editor chrome, not content.
+        let selected = selectedAnnotation
+        selected?.isSelected = false
+        defer { selected?.isSelected = true }
 
+        // Text and counter annotations draw through the current NSGraphicsContext.
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
         for annotation in annotations {
             annotation.draw(in: ctx, viewBounds: bounds)
         }
+        NSGraphicsContext.restoreGraphicsState()
 
-        ctx.restoreGState()
-        exportImage.unlockFocus()
-        return exportImage
+        guard let output = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: output, size: image.size)
+    }
+
+    private static func bitmapContext(matching source: CGImage) -> CGContext? {
+        func context(_ space: CGColorSpace) -> CGContext? {
+            CGContext(
+                data: nil, width: source.width, height: source.height,
+                bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            )
+        }
+        return source.colorSpace.flatMap(context) ?? CGColorSpace(name: CGColorSpace.sRGB).flatMap(context)
     }
 
     // MARK: - Public Actions
 
     public func undo() {
+        commitTextEditing()
         if !annotations.isEmpty {
             annotations.removeLast()
             onAnnotationsChanged?()
@@ -369,6 +386,7 @@ public class AnnotationView: NSView, BlurImageProvider {
     }
 
     public func clearAll() {
+        commitTextEditing()
         annotations.removeAll()
         selectedAnnotation = nil
         counterValue = 1
