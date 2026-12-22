@@ -95,7 +95,7 @@ NSPanel floating thumbnail in bottom-right corner. Shown immediately after captu
 
 **Thumbnail interactions:**
 - **Click** — opens the annotation editor
-- **Drag-out** — initiates an `NSDraggingSession` with a temp PNG file URL on the pasteboard, so you can drop the screenshot into Claude Code, Slack, Messages, Finder, mail composers, etc. Click vs drag is disambiguated by a 4pt movement threshold
+- **Drag-out** — initiates an `NSDraggingSession` with a temp PNG file URL on the pasteboard, so you can drop the screenshot into Claude Code, Slack, Messages, Finder, mail composers, etc. Click vs drag is disambiguated by a 4pt movement threshold. The temp file is in `$TMPDIR/LocalShot` (`DragFiles.swift`): a drag that is dropped nowhere deletes it at once, and each launch deletes files older than one day
 
 **Behavior:**
 - Auto-closes after 5 seconds (paused while cursor is over the overlay)

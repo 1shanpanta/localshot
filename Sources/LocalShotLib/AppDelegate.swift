@@ -14,6 +14,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        DragFiles.sweep(DragFiles.folder)
         captureManager = ScreenCaptureManager()
         hotkeyManager = HotkeyManager()
 

@@ -163,6 +163,7 @@ private class ClickableImageView: NSImageView, NSDraggingSource {
     var onClick: (() -> Void)?
     private var mouseDownLocation: NSPoint = .zero
     private var dragStarted = false
+    private var dragFile: URL?
     private let dragThreshold: CGFloat = 4
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -193,6 +194,7 @@ private class ClickableImageView: NSImageView, NSDraggingSource {
     private func beginDrag(with event: NSEvent) {
         guard let image = self.image,
               let url = writePNGToTemp(image) else { return }
+        dragFile = url
 
         let item = NSPasteboardItem()
         item.setString(url.absoluteString, forType: .fileURL)
@@ -206,30 +208,22 @@ private class ClickableImageView: NSImageView, NSDraggingSource {
         beginDraggingSession(with: [dragItem], event: event, source: self)
     }
 
-    /// Write the captured image to a PNG in NSTemporaryDirectory and return
-    /// its file URL. macOS cleans the temp dir on its own schedule, so we
-    /// don't track or delete the file ourselves.
     private func writePNGToTemp(_ image: NSImage) -> URL? {
-        guard let tiff = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff),
-              let png = bitmap.representation(using: .png, properties: [:]) else {
-            return nil
-        }
-        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(screenshotFilename())
-        do {
-            try png.write(to: url)
-            return url
-        } catch {
-            return nil
-        }
+        guard let png = image.pngData() else { return nil }
+        return try? DragFiles.write(png, named: screenshotFilename(), in: DragFiles.folder)
     }
 
     func draggingSession(
         _ session: NSDraggingSession,
         sourceOperationMaskFor context: NSDraggingContext
     ) -> NSDragOperation {
-        // Copy semantics — the source file in /tmp stays put after the drop.
+        // Copy semantics: the receiver must not move or delete the source file.
         .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        if let dragFile { DragFiles.dragEnded(dragFile, operation: operation) }
+        dragFile = nil
     }
 }
 
