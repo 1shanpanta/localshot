@@ -5,9 +5,10 @@ import AppKit
 public class QuickOverlayWindow: NSPanel {
     private var onAnnotateAction: (() -> Void)?
     private var onCloseAction: (() -> Void)?
-    /// Called when the mouse enters (true) or exits (false) the overlay.
-    /// AppDelegate uses this to pause the auto-close countdown.
+    /// Called with true to pause the auto-close countdown and false to start it again.
+    /// The mouse entering or leaving does this, and so does a drag of the thumbnail.
     public var onHoverChanged: ((Bool) -> Void)?
+    private var isDragging = false
 
     public init(
         image: NSImage,
@@ -58,7 +59,11 @@ public class QuickOverlayWindow: NSPanel {
         container.layer?.borderWidth = 0.5
         container.layer?.borderColor = NSColor(white: 1, alpha: 0.12).cgColor
         container.onMouseEntered = { [weak self] in self?.onHoverChanged?(true) }
-        container.onMouseExited = { [weak self] in self?.onHoverChanged?(false) }
+        // A drag out of the thumbnail exits it, and the drag must not count down.
+        container.onMouseExited = { [weak self] in
+            guard let self, !isDragging else { return }
+            onHoverChanged?(false)
+        }
 
         // Shadow is drawn by NSWindow (hasShadow = true) — no NSShadow on the
         // container, since masksToBounds clips it and it would never render.
@@ -66,9 +71,20 @@ public class QuickOverlayWindow: NSPanel {
         // Thumbnail image — clicking opens editor
         let imageView = ClickableImageView(frame: NSRect(x: 0, y: barH, width: thumbW, height: thumbH))
         imageView.image = image
+        imageView.png = EncodedPNG(image)
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.wantsLayer = true
         imageView.onClick = onAnnotate
+        imageView.onDragBegan = { [weak self] in
+            self?.isDragging = true
+            self?.onHoverChanged?(true)
+        }
+        imageView.onDragEnded = { [weak self] point in
+            guard let self else { return }
+            isDragging = false
+            // A release on the thumbnail leaves the pointer there, so it still hovers.
+            onHoverChanged?(self.frame.contains(point))
+        }
         imageView.setAccessibilityElement(true)
         imageView.setAccessibilityRole(.button)
         imageView.setAccessibilityLabel("Annotate screenshot")
@@ -129,6 +145,12 @@ public class QuickOverlayWindow: NSPanel {
     }
 
 
+    override public func close() {
+        // AppKit can hold a closed window for a while. The encoded capture must not wait for it.
+        contentView?.subviews.compactMap { $0 as? ClickableImageView }.forEach { $0.png = nil }
+        super.close()
+    }
+
     override public func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { // Escape
             onCloseAction?()
@@ -164,11 +186,19 @@ public class QuickOverlayWindow: NSPanel {
 /// Overrides `acceptsFirstMouse` because the host panel is `.nonactivatingPanel`
 /// and never becomes key — without this, clicks on the thumbnail are swallowed
 /// by the window instead of reaching `mouseDown`.
-private class ClickableImageView: NSImageView, NSDraggingSource {
+class ClickableImageView: NSImageView, NSDraggingSource {
     var onClick: (() -> Void)?
+    var onDragBegan: (() -> Void)?
+    /// Gets the screen point of the release.
+    var onDragEnded: ((NSPoint) -> Void)?
+    var png: EncodedPNG?
+    /// Tests replace this, because a real session takes over the pointer.
+    lazy var startSession: ([NSDraggingItem], NSEvent) -> Void = { [unowned self] in
+        beginDraggingSession(with: $0, event: $1, source: self)
+    }
+    private(set) var dragFile: URL?
     private var mouseDownLocation: NSPoint = .zero
     private var dragStarted = false
-    private var dragFile: URL?
     private let dragThreshold: CGFloat = 4
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -203,7 +233,8 @@ private class ClickableImageView: NSImageView, NSDraggingSource {
 
     private func beginDrag(with event: NSEvent) {
         guard let image = self.image,
-              let url = writePNGToTemp(image) else { return }
+              let data = png?.data,
+              let url = try? DragFiles.write(data, named: screenshotFilename(), in: DragFiles.folder) else { return }
         dragFile = url
 
         let item = NSPasteboardItem()
@@ -215,12 +246,8 @@ private class ClickableImageView: NSImageView, NSDraggingSource {
         // cursor visual is consistent with what the user clicked.
         dragItem.setDraggingFrame(bounds, contents: image)
 
-        beginDraggingSession(with: [dragItem], event: event, source: self)
-    }
-
-    private func writePNGToTemp(_ image: NSImage) -> URL? {
-        guard let png = image.pngData() else { return nil }
-        return try? DragFiles.write(png, named: screenshotFilename(), in: DragFiles.folder)
+        onDragBegan?()
+        startSession([dragItem], event)
     }
 
     func draggingSession(
@@ -232,8 +259,14 @@ private class ClickableImageView: NSImageView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        dragEnded(at: screenPoint, operation: operation)
+    }
+
+    /// Apart from the delegate method so that a test can call it without a session.
+    func dragEnded(at screenPoint: NSPoint, operation: NSDragOperation) {
         if let dragFile { DragFiles.dragEnded(dragFile, operation: operation) }
         dragFile = nil
+        onDragEnded?(screenPoint)
     }
 }
 
