@@ -11,6 +11,18 @@ final class DrawingTests: XCTestCase {
         canvas = Canvas(image: makeImage(width: 300, height: 200), size: size)
     }
 
+    func testAPencilStrokeDoesNotRoundLaterRectangles() throws {
+        canvas.view.activeColor = .white
+        canvas.view.activeStrokeWidth = 8
+        canvas.view.activeTool = .freehand
+        canvas.drag(NSPoint(x: 200, y: 150), NSPoint(x: 260, y: 160))
+        canvas.view.activeTool = .rectangle
+        canvas.drag(NSPoint(x: 50, y: 20), NSPoint(x: 150, y: 80))
+
+        // The outermost pixel of the bottom left corner, which a round join leaves empty.
+        XCTAssertGreaterThan(try canvas.exportPixels().red(46, 200 - 17), 200)
+    }
+
     func testAnItemInsideAnEllipseCanBeSelected() {
         canvas.view.activeTool = .arrow
         canvas.drag(NSPoint(x: 120, y: 100), NSPoint(x: 180, y: 100))
