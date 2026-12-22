@@ -1,6 +1,6 @@
 # LocalShot Components
 
-Native macOS screenshot + annotation tool. Swift 5.9, AppKit, CoreGraphics, QuartzCore, Carbon (for HIToolbox keycodes). macOS 13+.
+Native macOS screenshot + annotation tool. Swift 5.9, AppKit, CoreGraphics, QuartzCore, Carbon (hot keys and keyboard layouts). macOS 13+.
 
 ---
 
@@ -48,16 +48,17 @@ NSStatusItem in the macOS menu bar.
 
 ## HotkeyManager
 
-`CGEventTap` on `.cgSessionEventTap` with `.defaultTap` options, so LocalShot can **consume** the matching keyDown — the focused app never receives Cmd+Shift+S / Cmd+Shift+A. Plain `NSEvent` monitors cannot consume events, which is why this replaced the earlier monitor-based implementation.
+Carbon `RegisterEventHotKey`. The focused app does not receive the keystroke, and no privacy permission is necessary.
 
-Filters to `[.maskCommand, .maskShift]` exactly (rejects Ctrl/Option to stay out of the way), drops auto-repeat, and debounces fires to 500ms. Self-heals from `tapDisabledByTimeout` / `tapDisabledByUserInput` by re-enabling the tap.
+- The key code of each hot key is the key that types `s` or `a` on the current keyboard layout.
+- A layout change registers the hot keys again.
+- A failed registration shows an alert.
+- Presses are debounced to 500 ms.
 
-Requires the **Input Monitoring** TCC permission (`NSInputMonitoringUsageDescription`).
-
-| Action | Shortcut | keyCode |
-|---|---|---|
-| Capture Full Screen | Cmd+Shift+S | 1 |
-| Capture Area | Cmd+Shift+A | 0 |
+| Action | Shortcut |
+|---|---|
+| Capture Full Screen | Cmd+Shift+S |
+| Capture Area | Cmd+Shift+A |
 
 ---
 

@@ -34,8 +34,7 @@ public class StatusBarController {
         // Custom attributed titles so we can render the shortcut as ⌘⇧S
         // (Cmd first, Shift second) instead of macOS's default ⇧⌘S order.
         // Trade-off: no native keyEquivalent, so ⌘⇧S from inside the menu
-        // won't trigger the item — but the CGEventTap fires the hotkey
-        // globally regardless of menu state.
+        // won't trigger the item. The global hot key covers it elsewhere.
         let fullItem = NSMenuItem(title: "Capture Full Screen", action: #selector(handleFullScreen), keyEquivalent: "")
         fullItem.target = self
         fullItem.attributedTitle = Self.menuLabel(title: "Capture Full Screen", shortcut: "⌘⇧S")

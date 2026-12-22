@@ -3,11 +3,19 @@ import AppKit
 public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusBar: StatusBarController!
     private var hotkeyManager: HotkeyManager!
-    private var captureManager: ScreenCaptureManager!
+    private let captureManager = ScreenCaptureManager()
+    private var isCapturePending = false
     private var editorWindow: AnnotationWindow?
     private var selectionWindow: SelectionWindow?
     private var overlayWindow: QuickOverlayWindow?
     private var overlayAutoCloseWork: DispatchWorkItem?
+
+    // What the capture flow takes from the system. Tests replace these.
+    var hasScreenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
+    var requestScreenAccess: () -> Void = { CGRequestScreenCaptureAccess() }
+    lazy var presentPermissionAlert: () -> Void = { [unowned self] in promptScreenRecording() }
+    lazy var grabScreen: (NSScreen) -> NSImage? = captureManager.captureScreen
+    var presentSelection: (SelectionWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
 
     public override init() {
         super.init()
@@ -15,7 +23,6 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         DragFiles.sweep(DragFiles.folder)
-        captureManager = ScreenCaptureManager()
         hotkeyManager = HotkeyManager()
 
         statusBar = StatusBarController(
@@ -30,6 +37,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             onAreaSelect: { [weak self] in
                 DispatchQueue.main.async { self?.captureArea() }
+            },
+            onFailure: { [weak self] shortcuts in
+                // Not inside a main-queue block: the queue must drain while the alert is open.
+                RunLoop.main.perform { self?.reportHotkeyFailure(shortcuts) }
             }
         )
 
@@ -48,26 +59,30 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Permission
 
-    /// Tracks whether we've already shown the guidance alert this session so
-    /// we don't pop it on every hotkey press while the user is in settings.
-    private var screenRecordingPromptShown = false
+    /// True from the request for the guidance alert until the user closes it.
+    private var isPermissionAlertPending = false
 
     /// Check Screen Recording TCC. If not granted, triggers the system prompt
     /// and shows our own guidance dialog. Returns true if already granted.
-    @discardableResult
     private func ensureScreenRecordingOrPrompt() -> Bool {
-        if CGPreflightScreenCaptureAccess() { return true }
+        if hasScreenAccess() { return true }
 
         // Triggers the system prompt the first time, no-op afterwards.
-        CGRequestScreenCaptureAccess()
+        requestScreenAccess()
 
-        // Show our own alert once per session — it explains the relaunch step
-        // that macOS's prompt glosses over.
-        if !screenRecordingPromptShown {
-            screenRecordingPromptShown = true
-            promptScreenRecording()
-        }
+        // Our alert explains the relaunch step that macOS's prompt glosses over.
+        requestPermissionAlert()
         return false
+    }
+
+    private func requestPermissionAlert() {
+        isPermissionAlertPending = true
+        // Not inside a main-queue block: the queue must drain while the alert is
+        // open, so that presses made then are dropped and not stored for later.
+        RunLoop.main.perform { [weak self] in
+            self?.presentPermissionAlert()
+            self?.isPermissionAlertPending = false
+        }
     }
 
     private func promptScreenRecording() {
@@ -105,6 +120,21 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    // MARK: - Hotkeys
+
+    private func reportHotkeyFailure(_ shortcuts: [String]) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        let alert = NSAlert()
+        alert.messageText = "LocalShot could not register \(shortcuts.joined(separator: " and "))"
+        alert.informativeText = "Capture from the LocalShot menu bar icon. To use the shortcut, quit the app that holds it, then reopen LocalShot."
+        alert.alertStyle = .warning
+        alert.runModal()
+
+        NSApp.setActivationPolicy(.accessory)
+    }
+
     // MARK: - Capture
 
     /// The screen the user is currently on (mouse cursor's screen).
@@ -116,36 +146,47 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ?? NSScreen.screens[0]
     }
 
-    private func captureFullScreen() {
+    /// An open selection or alert must be finished first. A second overlay would
+    /// strand the first one, and an overlay over an alert gets no events.
+    private var isCaptureBlocked: Bool {
+        isCapturePending || isPermissionAlertPending || selectionWindow != nil || NSApp.modalWindow != nil
+    }
+
+    private func capture(then handle: @escaping (NSImage, NSScreen) -> Void) {
+        guard !isCaptureBlocked else { return }
+        isCapturePending = true
+        // Before the delay, so the thumbnail has left the screen at the grab.
+        dismissOverlay()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self else { return }
+            self.isCapturePending = false
+            // An alert can open during the delay.
+            guard !self.isCaptureBlocked else { return }
             // Gate captures on the TCC permission so we don't silently save a
             // wallpaper-only image. If permission is missing we explicitly
             // guide the user instead of proceeding.
             guard self.ensureScreenRecordingOrPrompt() else { return }
             let screen = self.activeScreen()
 
-            guard let image = self.captureManager.captureScreen(screen) else {
+            guard let image = self.grabScreen(screen) else {
                 print("Capture returned nil")
-                self.promptScreenRecording()
+                self.requestPermissionAlert()
                 return
             }
-            self.showOverlay(image: image, on: screen)
+            handle(image, screen)
         }
     }
 
-    private func captureArea() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+    func captureFullScreen() {
+        capture { [weak self] image, screen in
+            self?.showOverlay(image: image, on: screen)
+        }
+    }
+
+    func captureArea() {
+        capture { [weak self] fullImage, screen in
             guard let self else { return }
-            guard self.ensureScreenRecordingOrPrompt() else { return }
-            let screen = self.activeScreen()
-
-            guard let fullImage = self.captureManager.captureScreen(screen) else {
-                self.promptScreenRecording()
-                return
-            }
-
-            self.selectionWindow = SelectionWindow(
+            let window = SelectionWindow(
                 screenshot: fullImage,
                 screen: screen,
                 onSelected: { [weak self] croppedImage in
@@ -165,7 +206,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self?.selectionWindow = nil
                 }
             )
-            self.selectionWindow?.makeKeyAndOrderFront(nil)
+            self.selectionWindow = window
+            self.presentSelection(window)
         }
     }
 
