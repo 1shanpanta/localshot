@@ -32,6 +32,8 @@ public class AnnotationView: NSView, BlurImageProvider {
 
     // Text editing
     private var textField: NSTextField?
+    /// Where the click asks the open field's text to go, before it is kept inside the image.
+    private var textAnchor: NSPoint = .zero
 
     override public var acceptsFirstResponder: Bool { true }
     override public var isFlipped: Bool { false }
@@ -373,14 +375,13 @@ public class AnnotationView: NSView, BlurImageProvider {
     // MARK: - Text Editing
 
     private func showTextField(at point: NSPoint) {
-        let fieldW: CGFloat = 200
-        let fieldH: CGFloat = 28
+        textAnchor = NSPoint(x: point.x, y: point.y - 12)
 
-        // Clamp to view bounds so the field doesn't go off-screen
-        let x = min(max(point.x, 0), bounds.width - fieldW)
-        let y = min(max(point.y - 12, 0), bounds.height - fieldH)
-
-        let field = NSTextField(frame: NSRect(x: x, y: y, width: fieldW, height: fieldH))
+        let field = NSTextField(frame: NSRect(x: textAnchor.x, y: textAnchor.y, width: 200, height: 28))
+        // Long text scrolls on one line. A wrapped line would be hidden.
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.delegate = self
         field.font = NSFont.systemFont(ofSize: activeFontSize, weight: .bold)
         field.textColor = activeColor
         field.backgroundColor = NSColor.white.withAlphaComponent(0.1)
@@ -395,6 +396,54 @@ public class AnnotationView: NSView, BlurImageProvider {
         addSubview(field)
         window?.makeFirstResponder(field)
         textField = field
+        layoutTextField()
+    }
+
+    /// The origin of `text` once committed: at the click, moved only as far as the image
+    /// needs. Text that is larger than the image starts at its left or bottom edge.
+    private func textOrigin(for size: NSSize) -> NSPoint {
+        let rect = imageDrawRect
+        return NSPoint(
+            x: min(max(textAnchor.x, rect.minX), max(rect.minX, rect.maxX - size.width)),
+            y: min(max(textAnchor.y, rect.minY), max(rect.minY, rect.maxY - size.height))
+        )
+    }
+
+    /// Move the open field so that its text is where the committed text will be.
+    private func layoutTextField() {
+        guard let field = textField, let font = field.font,
+              let editor = field.currentEditor() as? NSTextView,
+              let clip = editor.superview,
+              let layout = editor.layoutManager, let container = editor.textContainer else { return }
+
+        let text = field.stringValue as NSString
+        let size = text.size(withAttributes: [.font: font])
+        let origin = textOrigin(for: size)
+        // Text drawn at a point has its baseline this far above the point.
+        let descent = -text.boundingRect(with: .zero, options: [], attributes: [.font: font]).minY
+
+        // The baseline in the field, which has no glyph to ask while it is empty.
+        layout.ensureLayout(for: container)
+        let lineTop: CGFloat
+        let baseline: CGFloat
+        if layout.numberOfGlyphs > 0 {
+            lineTop = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).minY
+            baseline = layout.location(forGlyphAt: 0).y
+        } else {
+            lineTop = layout.extraLineFragmentRect.minY
+            baseline = layout.defaultBaselineOffset(for: font)
+        }
+        let inEditor = NSPoint(x: 0, y: editor.textContainerOrigin.y + lineTop + baseline)
+        let insetX = clip.frame.minX + container.lineFragmentPadding
+        let insetY = editor.convert(inEditor, to: self).y - field.frame.minY
+
+        let x = origin.x - insetX
+        // At least as wide as the text, and 200 pt where the view has room for it.
+        let width = max(size.width + 2 * insetX + 4, min(200, max(40, bounds.maxX - x)))
+        field.frame = NSRect(
+            x: x, y: origin.y + descent - insetY,
+            width: min(width, bounds.width), height: field.frame.height
+        )
     }
 
     @objc private func textFieldDone(_ sender: NSTextField) {
@@ -404,8 +453,9 @@ public class AnnotationView: NSView, BlurImageProvider {
 
         let text = sender.stringValue
         if !text.isEmpty {
-            let origin = NSPoint(x: sender.frame.origin.x, y: sender.frame.origin.y)
-            add(TextAnnotation(origin: origin, text: text, color: activeColor, fontSize: activeFontSize))
+            let annotation = TextAnnotation(origin: textAnchor, text: text, color: activeColor, fontSize: activeFontSize)
+            annotation.origin = textOrigin(for: annotation.bounds.size)
+            add(annotation)
         }
         sender.removeFromSuperview()
         // Restore canvas as first responder so editor shortcuts (Cmd+S, tool
@@ -500,4 +550,10 @@ public class AnnotationView: NSView, BlurImageProvider {
         record(.clear(removed))
     }
 
+}
+
+extension AnnotationView: NSTextFieldDelegate {
+    public func controlTextDidChange(_ notification: Notification) {
+        layoutTextField()
+    }
 }
