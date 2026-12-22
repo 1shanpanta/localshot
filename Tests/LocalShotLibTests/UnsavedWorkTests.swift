@@ -214,17 +214,77 @@ final class UnsavedWorkTests: XCTestCase {
         XCTAssertTrue(visibleDuringAlert)
     }
 
-    func testDiscardDoesNotCloseANewerThumbnail() throws {
+    func testACapturePressWhileTheDiscardAlertIsOpenIsDropped() throws {
         _ = try annotatedEditor()
-        let old = try capture()
-        var newer: NSWindow?
-        app.confirmDiscard = { [unowned self] _, _ in
-            newer = try? capture()
-            return true
+        let overlay = try capture()
+        var grabs = 0
+        app.grabScreen = { _ in
+            grabs += 1
+            return makeImage(width: 200, height: 100)
         }
-        try press("Annotate", in: old)
-        XCTAssertFalse(newer === old)
-        XCTAssertTrue(try XCTUnwrap(newer).isVisible)
+        app.confirmDiscard = { [unowned self] _, message in
+            asked.append(message)
+            app.captureFullScreen()
+            wait()
+            return false
+        }
+        try press("Annotate", in: overlay)
+        wait()
+        XCTAssertEqual(grabs, 0)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertTrue(isOnScreen(overlay))
+    }
+
+    /// A thumbnail that the app holds, because its save failed.
+    private func keptThumbnail() throws -> NSWindow {
+        app.presentSaveError = { _ in }
+        app.desktopFolder = missingFolder
+        let overlay = try capture()
+        try press("Save", in: overlay)
+        return overlay
+    }
+
+    func testANewCaptureAsksBeforeItReplacesAKeptThumbnail() throws {
+        let kept = try keptThumbnail()
+        var grabs = 0
+        app.grabScreen = { _ in
+            grabs += 1
+            return makeImage(width: 200, height: 100)
+        }
+
+        app.captureFullScreen()
+        app.captureArea()
+        wait()
+        XCTAssertEqual(asked, ["The screenshot in the thumbnail is not saved."])
+        XCTAssertEqual(grabs, 0)
+        XCTAssertTrue(isOnScreen(kept))
+
+        discard = true
+        let new = try capture()
+        XCTAssertEqual(asked.count, 2)
+        XCTAssertFalse(isOnScreen(kept))
+        XCTAssertTrue(isOnScreen(new))
+    }
+
+    func testAPressWhileTheReplaceAlertIsOpenIsNotStored() throws {
+        let kept = try keptThumbnail()
+        var queueDrainedDuringAlert = false
+        app.confirmDiscard = { [unowned self] _, message in
+            asked.append(message)
+            guard asked.count == 1 else { return false }
+            DispatchQueue.main.async {
+                queueDrainedDuringAlert = true
+                self.app.captureFullScreen()
+            }
+            wait()
+            return false
+        }
+        app.captureFullScreen()
+        wait()
+        wait()
+        XCTAssertTrue(queueDrainedDuringAlert)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertTrue(isOnScreen(kept))
     }
 
     func testAnUntouchedThumbnailStillTimesOut() throws {

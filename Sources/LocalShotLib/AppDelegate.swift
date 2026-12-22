@@ -158,11 +158,29 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// An open selection or alert must be finished first. A second overlay would
     /// strand the first one, and an overlay over an alert gets no events.
     private var isCaptureBlocked: Bool {
-        isCapturePending || isPermissionAlertPending || selectionWindow != nil || NSApp.modalWindow != nil
+        isCapturePending || isPermissionAlertPending || isReplaceAlertPending || isAskingToDiscard
+            || selectionWindow != nil || NSApp.modalWindow != nil
     }
+
+    /// True from a capture request until the alert about the kept thumbnail opens.
+    private var isReplaceAlertPending = false
 
     private func capture(then handle: @escaping (NSImage, NSScreen) -> Void) {
         guard !isCaptureBlocked else { return }
+        // A held thumbnail is the only copy of its capture.
+        guard isOverlayHeld, overlayWindow != nil else { return startCapture(then: handle) }
+        isReplaceAlertPending = true
+        // Not inside a main-queue block, as in requestPermissionAlert.
+        RunLoop.main.perform { [weak self] in
+            guard let self else { return }
+            self.isReplaceAlertPending = false
+            guard self.askToDiscard(
+                title: "Discard the screenshot?", "The screenshot in the thumbnail is not saved.") else { return }
+            self.startCapture(then: handle)
+        }
+    }
+
+    private func startCapture(then handle: @escaping (NSImage, NSScreen) -> Void) {
         isCapturePending = true
         // Before the delay, so the thumbnail has left the screen at the grab.
         dismissOverlay()
@@ -270,9 +288,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func annotate(_ image: NSImage) {
-        let overlay = overlayWindow
-        // An alert can let a newer capture replace the thumbnail. That one must stay.
-        guard openEditor(with: image), overlayWindow === overlay else { return }
+        guard openEditor(with: image) else { return }
         dismissOverlay()
     }
 
