@@ -403,7 +403,9 @@ public class AnnotationWindow: NSWindow {
     }
 
     @objc private func saveAnnotatedImage() {
-        guard let image = annotationView.exportImage() else { return }
+        // The menu shortcut also arrives from the save sheet. A second sheet would
+        // queue behind the first and open after it.
+        guard attachedSheet == nil, let image = annotationView.exportImage() else { return }
         let exported = annotationView.revision
 
         chooseSaveURL { [weak self] url in

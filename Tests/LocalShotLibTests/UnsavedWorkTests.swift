@@ -151,6 +151,21 @@ final class UnsavedWorkTests: XCTestCase {
         XCTAssertTrue(editor.hasUnsavedAnnotations)
     }
 
+    func testSaveDoesNothingWhileASheetIsOpen() throws {
+        let editor = try annotatedEditor()
+        var panels = 0
+        editor.chooseSaveURL = { _ in panels += 1 }
+        let sheet = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 50),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        editor.beginSheet(sheet)
+        defer { editor.endSheet(sheet) }
+
+        try canvas(of: editor).onSaveRequest?()
+        XCTAssertEqual(panels, 0)
+    }
+
     func testAnUndoAfterASaveIsUnsavedAndAnEmptyCanvasIsNot() throws {
         let editor = try annotatedEditor()
         try draw(in: editor)
