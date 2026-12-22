@@ -47,6 +47,13 @@ public class StatusBarController {
 
         menu.addItem(NSMenuItem.separator())
 
+        // A bare `swift build` binary has no Info.plist, so it shows no version.
+        if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+            let versionItem = NSMenuItem(title: "LocalShot \(version)", action: nil, keyEquivalent: "")
+            versionItem.isEnabled = false
+            menu.addItem(versionItem)
+        }
+
         // No keyEquivalent: Cmd+Q only works while the menu is open for an
         // accessory app (no main menu owns it globally), so showing ⌘Q would
         // mislead the user into thinking it fires when another app is focused.
