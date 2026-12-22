@@ -79,10 +79,10 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>LocalShot saves screenshots to your Desktop.</string>
     <key>LSUIElement</key>
     <true/>
-    <key>NSScreenCaptureUsageDescription</key>
-    <string>LocalShot needs screen recording permission to capture screenshots.</string>
     <key>NSInputMonitoringUsageDescription</key>
     <string>LocalShot needs Input Monitoring to respond to global hotkeys (Cmd+Shift+S, Cmd+Shift+A).</string>
     <key>NSHighResolutionCapable</key>
