@@ -299,6 +299,11 @@ public class AnnotationWindow: NSWindow {
         return btn
     }
 
+    /// Covers the whole window while it fades, so it must let clicks through.
+    private class FlashView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
     // MARK: - FlatButton
 
     /// NSButton subclass that suppresses macOS's default `.recessed`
@@ -394,7 +399,7 @@ public class AnnotationWindow: NSWindow {
 
         // Green flash feedback like CleanShot
         if let content = contentView {
-            let flash = NSView(frame: content.bounds)
+            let flash = FlashView(frame: content.bounds)
             flash.wantsLayer = true
             flash.layer?.backgroundColor = NSColor(red: 0.2, green: 0.83, blue: 0.6, alpha: 0.15).cgColor
             content.addSubview(flash)

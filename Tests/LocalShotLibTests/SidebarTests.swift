@@ -105,6 +105,21 @@ final class SidebarTests: XCTestCase {
         }
     }
 
+    func testClicksPassThroughTheCopyFlash() throws {
+        editor.pasteboard = NSPasteboard.withUniqueName()
+        defer { editor.pasteboard.releaseGlobally() }
+        let content = try XCTUnwrap(editor.contentView)
+        let canvas = try XCTUnwrap(editor.firstResponder as? AnnotationView)
+        let save = try XCTUnwrap(buttons(in: editor).first { $0.title == "Save" })
+        let views = content.subviews.count
+
+        canvas.onCopyRequest?()
+
+        XCTAssertEqual(content.subviews.count, views + 1, "no flash to click through")
+        XCTAssertTrue(content.hitTest(NSPoint(x: canvas.frame.midX, y: canvas.frame.midY)) === canvas)
+        XCTAssertTrue(content.hitTest(save.convert(NSPoint(x: 40, y: 15), to: content)) === save)
+    }
+
     func testTheRingShowsOnTheWhiteSwatch() throws {
         let white = try XCTUnwrap(swatches.first { $0.tag == defaultColors.firstIndex(of: .white) })
         white.performClick(nil)
