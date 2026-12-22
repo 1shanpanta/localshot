@@ -34,8 +34,7 @@ public class StatusBarController {
         // Custom attributed titles so we can render the shortcut as ⌘⇧S
         // (Cmd first, Shift second) instead of macOS's default ⇧⌘S order.
         // Trade-off: no native keyEquivalent, so ⌘⇧S from inside the menu
-        // won't trigger the item — but the CGEventTap fires the hotkey
-        // globally regardless of menu state.
+        // won't trigger the item. The global hot key covers it elsewhere.
         let fullItem = NSMenuItem(title: "Capture Full Screen", action: #selector(handleFullScreen), keyEquivalent: "")
         fullItem.target = self
         fullItem.attributedTitle = Self.menuLabel(title: "Capture Full Screen", shortcut: "⌘⇧S")
@@ -165,7 +164,7 @@ public class StatusBarController {
         return image
     }
 
-    private static func drawCheckIcon() -> NSImage {
+    static func drawCheckIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         return NSImage(size: size, flipped: false) { rect in
             let ctx = NSGraphicsContext.current!.cgContext
@@ -176,8 +175,8 @@ public class StatusBarController {
 
             // Checkmark
             ctx.move(to: CGPoint(x: 4, y: 9))
-            ctx.addLine(to: CGPoint(x: 7.5, y: 13))
-            ctx.addLine(to: CGPoint(x: 14, y: 5))
+            ctx.addLine(to: CGPoint(x: 7.5, y: 5))
+            ctx.addLine(to: CGPoint(x: 14, y: 13))
             ctx.strokePath()
 
             return true

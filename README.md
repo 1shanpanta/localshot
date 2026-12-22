@@ -37,18 +37,17 @@ open ~/Applications/LocalShot.app
 
 The app lives in your menu bar (viewfinder icon).
 
-Install path is `~/Applications/` (your user Applications directory) rather than `/Applications/` so no admin password is needed on every rebuild. `rsync` (rather than `cp -r`) overwrites the bundle in place so the directory inode is preserved across rebuilds. Combined with the stable code-signing identity in `scripts/bundle-app.sh`, this means macOS TCC keeps your Screen Recording / Input Monitoring grants every time you reinstall — no re-prompting on each rebuild.
+Install path is `~/Applications/` (your user Applications directory) rather than `/Applications/` so no admin password is needed on every rebuild. `rsync` (rather than `cp -r`) overwrites the bundle in place so the directory inode is preserved across rebuilds. If you also sign with the same identity each time, macOS keeps the Screen Recording permission when you reinstall.
 
 ## First-launch permissions
 
-LocalShot needs two TCC permissions. Both prompts appear automatically on first use — they're required for any global-hotkey screenshot tool:
+LocalShot needs one TCC permission. The prompt appears automatically on first launch:
 
 | Permission | Why |
 |---|---|
 | **Screen Recording** | To capture pixels outside our own windows. |
-| **Input Monitoring** | To respond to the global `Cmd+Shift+S` / `Cmd+Shift+A` hotkeys from any app. |
 
-Grant both in **System Settings → Privacy & Security**, then relaunch.
+Grant it in **System Settings → Privacy & Security**, then relaunch.
 
 ## Capture shortcuts
 
@@ -57,7 +56,7 @@ Grant both in **System Settings → Privacy & Security**, then relaunch.
 | Capture full screen | **⌘⇧S** |
 | Capture area (drag to select) | **⌘⇧A** |
 
-These are consumed by LocalShot — the focused app will **not** also see them (unlike the default `NSEvent` global monitor, LocalShot uses a `CGEventTap` so Cmd+Shift+S won't also open "Save As" in your editor).
+These are consumed by LocalShot: the focused app will **not** also see them, so Cmd+Shift+S won't also open "Save As" in your editor. The keys follow the letters S and A on your keyboard layout.
 
 Hold Esc during area select to cancel.
 
@@ -138,7 +137,7 @@ If the certificate is not in your keychain, also set `SIGN_P12_PATH` and `SIGN_P
 - **Language:** Swift 5.9 · **Target:** macOS 13+
 - **UI:** AppKit — `NSStatusItem`, `NSWindow`, custom `NSView`, `CGContext`
 - **Capture:** `CGWindowListCreateImage` (per-screen, `.bestResolution`)
-- **Hotkey:** `CGEventTap` with `defaultTap` (can consume events)
+- **Hotkey:** Carbon `RegisterEventHotKey` (needs no permission)
 - **Build:** Swift Package Manager, two-target (library + executable)
 
 See `docs/architecture.md`, `docs/components.md`, `docs/data-model.md` for deep details.
@@ -162,7 +161,7 @@ See `docs/architecture.md`, `docs/components.md`, `docs/data-model.md` for deep 
 
 ## Known limitations
 
-- **Input Monitoring re-prompt on rebuild if codesign identity changes** — rebuilds signed with a different certificate register as a new app to TCC. Use the same developer identity (or ad-hoc sign consistently) to persist the permission.
+- **macOS asks for Screen Recording again when the signing identity changes.** A rebuild with a different certificate is a new app to macOS. Sign with the same identity each time to keep the permission.
 - **`CGWindowListCreateImage` is obsolete in the macOS 15 SDK.** A build with a deployment target of macOS 15 or later fails, so the target stays at macOS 13. The roadmap has the move to `ScreenCaptureKit`.
 
 ## Contributing
