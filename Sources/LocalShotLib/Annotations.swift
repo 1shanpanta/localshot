@@ -80,11 +80,17 @@ public class EllipseAnnotation: Annotation {
 
     public func hitTest(point: NSPoint) -> Bool {
         let r = bounds
-        let cx = r.midX, cy = r.midY
-        let rx = r.width / 2 + strokeWidth + 4
-        let ry = r.height / 2 + strokeWidth + 4
-        let dx = point.x - cx, dy = point.y - cy
-        return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1
+        let dx = point.x - r.midX, dy = point.y - r.midY
+        func inside(_ rx: CGFloat, _ ry: CGFloat) -> Bool {
+            (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1
+        }
+
+        let reach = strokeWidth + 4
+        guard inside(r.width / 2 + reach, r.height / 2 + reach) else { return false }
+        // Only the outline is drawn, so the middle belongs to what is under it. A small
+        // ellipse has no middle left, and a negative radius must not count as one.
+        let innerX = r.width / 2 - reach, innerY = r.height / 2 - reach
+        return innerX <= 0 || innerY <= 0 || !inside(innerX, innerY)
     }
 
     public func move(by delta: NSPoint) {

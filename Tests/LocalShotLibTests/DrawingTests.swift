@@ -11,6 +11,26 @@ final class DrawingTests: XCTestCase {
         canvas = Canvas(image: makeImage(width: 300, height: 200), size: size)
     }
 
+    func testAnItemInsideAnEllipseCanBeSelected() {
+        canvas.view.activeTool = .arrow
+        canvas.drag(NSPoint(x: 120, y: 100), NSPoint(x: 180, y: 100))
+        canvas.view.activeTool = .ellipse
+        canvas.drag(NSPoint(x: 50, y: 20), NSPoint(x: 250, y: 180))
+
+        canvas.view.activeTool = .select
+        canvas.click(NSPoint(x: 150, y: 100))
+        XCTAssertEqual(canvas.view.annotations.map(\.isSelected), [true, false])
+
+        canvas.click(NSPoint(x: 50, y: 100))
+        XCTAssertEqual(canvas.view.annotations.map(\.isSelected), [false, true], "the outline")
+    }
+
+    func testASmallEllipseIsSelectableAtItsCenter() {
+        // At stroke 8 the inner radius of a 22 point ellipse is below zero.
+        let ellipse = EllipseAnnotation(origin: .zero, size: NSSize(width: 22, height: 22), color: .red, strokeWidth: 8)
+        XCTAssertTrue(ellipse.hitTest(point: NSPoint(x: 11, y: 11)))
+    }
+
     func testBlurKeepsTheColorsOfAWideGamutCapture() throws {
         let p3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
         let flat = try XCTUnwrap(CGColor(colorSpace: p3, components: [1, 0.2, 0.1, 1]))
