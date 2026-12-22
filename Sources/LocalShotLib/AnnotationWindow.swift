@@ -4,10 +4,14 @@ import AppKit
 public class AnnotationWindow: NSWindow {
     private let annotationView: AnnotationView
 
-    /// True if the user drew an annotation or has text in the open field.
-    /// AppDelegate checks this before silently replacing a visible editor.
-    public var hasUnsavedAnnotations: Bool {
-        !annotationView.annotations.isEmpty || annotationView.hasPendingText
+    /// True for annotations or typed text that no save or copy holds yet.
+    public var hasUnsavedAnnotations: Bool { annotationView.hasUnsavedChanges }
+
+    // What copy and save take from the system. Tests replace these.
+    var pasteboard = NSPasteboard.general
+    lazy var chooseSaveURL: (@escaping (URL?) -> Void) -> Void = { [unowned self] in runSavePanel($0) }
+    lazy var presentSaveError: (Error) -> Void = { [unowned self] in
+        saveFailureAlert($0).beginSheetModal(for: self)
     }
 
     private var toolButtons: [AnnotationToolType: NSButton] = [:]
@@ -17,42 +21,42 @@ public class AnnotationWindow: NSWindow {
     private var strokeButtons: [CGFloat: NSButton] = [:]
     private var strokeDots: [CGFloat: NSView] = [:]
 
-    public init(image: NSImage) {
+    /// `visibleFrame` is the part of the display without the menu bar and Dock.
+    public init(image: NSImage, visibleFrame: NSRect? = nil) {
         annotationView = AnnotationView()
         annotationView.image = image
 
         // Size the window based on image, with max bounds
-        let screen = NSScreen.main ?? NSScreen.screens[0]
-        let maxW = screen.visibleFrame.width * 0.85
-        let maxH = screen.visibleFrame.height * 0.85
+        let visible = visibleFrame ?? (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let maxW = visible.width * 0.85
+        let maxH = visible.height * 0.85
         let scale = min(maxW / image.size.width, maxH / image.size.height, 1)
         let sidebarW: CGFloat = 180
-        let titleBarH: CGFloat = 38
+        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
+        let titleBarH = NSWindow.frameRect(forContentRect: .zero, styleMask: style).height
 
-        // Floor to keep the sidebar usable. The sidebar is laid out top-down
-        // with relative offsets for tools/color/stroke, but the 4 action
-        // buttons (Copy/Save/Undo/Clear) are pinned to absolute y=12..80 at
-        // the bottom. The stroke row sits at y = canvasH - 488; if the canvas
-        // height drops below ~580 the stroke row collides with the action
-        // buttons. 600 leaves ~32pt of breathing room.
+        // The sidebar stacks tools, colors and strokes down from the top and pins the
+        // action buttons to the bottom. Below 556 the stroke row meets the buttons.
         let minCanvasW: CGFloat = 320
         let minCanvasH: CGFloat = 600
-        let canvasW = max(image.size.width * scale, minCanvasW)
-        let canvasH = max(image.size.height * scale, minCanvasH)
+        let sidebarMinH: CGFloat = 556
+        let canvasW = min(max(image.size.width * scale, minCanvasW), visible.width - sidebarW)
+        let canvasH = min(
+            max(image.size.height * scale, minCanvasH),
+            max(visible.height - titleBarH, sidebarMinH))
 
+        // AppKit adds the title bar to this rect.
         let windowW = canvasW + sidebarW
-        let windowH = canvasH + titleBarH
-
-        let frame = NSRect(
-            x: (screen.visibleFrame.width - windowW) / 2 + screen.visibleFrame.origin.x,
-            y: (screen.visibleFrame.height - windowH) / 2 + screen.visibleFrame.origin.y,
+        let content = NSRect(
+            x: visible.midX - windowW / 2,
+            y: visible.midY - (canvasH + titleBarH) / 2,
             width: windowW,
-            height: windowH
+            height: canvasH
         )
 
         super.init(
-            contentRect: frame,
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: content,
+            styleMask: style,
             backing: .buffered,
             defer: false
         )
@@ -65,7 +69,7 @@ public class AnnotationWindow: NSWindow {
         self.titleVisibility = .hidden
         self.isMovableByWindowBackground = false
 
-        let contentView = NSView(frame: NSRect(x: 0, y: 0, width: windowW, height: windowH - titleBarH))
+        let contentView = NSView(frame: NSRect(x: 0, y: 0, width: windowW, height: canvasH))
         contentView.wantsLayer = true
         contentView.layer?.backgroundColor = NSColor(white: 0.1, alpha: 1).cgColor
 
@@ -86,6 +90,11 @@ public class AnnotationWindow: NSWindow {
 
         self.contentView = contentView
         updateToolSelection()
+        updateColorSelection()
+        updateStrokeSelection()
+
+        // Tool keys and Escape change the tool in the canvas.
+        annotationView.onAnnotationsChanged = { [weak self] in self?.updateToolSelection() }
 
         // Wire up keyboard shortcut callbacks
         annotationView.onCopyRequest = { [weak self] in self?.handleCopy() }
@@ -138,6 +147,7 @@ public class AnnotationWindow: NSWindow {
         for (index, color) in defaultColors.enumerated() {
             let btn = makeColorButton(color: color, x: cx)
             btn.tag = index
+            makeChoice(btn, name: defaultColorNames[index])
             colorRow.addSubview(btn)
             colorButtons[index] = btn
             // 18pt swatch + 1pt gap; 8 swatches fit in (sidebarW - 24) = 156.
@@ -157,6 +167,7 @@ public class AnnotationWindow: NSWindow {
         var sx: CGFloat = 0
         for width: CGFloat in [1, 2, 3, 5, 8] {
             let btn = makeStrokeButton(width: width, x: sx)
+            makeChoice(btn, name: "Stroke \(Int(width))")
             strokeRow.addSubview(btn)
             strokeButtons[width] = btn
             sx += 30
@@ -197,6 +208,8 @@ public class AnnotationWindow: NSWindow {
         btn.wantsLayer = true
         btn.layer?.cornerRadius = 6
 
+        makeChoice(btn, name: tool.label)
+
         // Add shortcut hint
         let shortcutLabel = NSTextField(labelWithString: tool.shortcut)
         shortcutLabel.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .medium)
@@ -205,6 +218,14 @@ public class AnnotationWindow: NSWindow {
         btn.addSubview(shortcutLabel)
 
         return btn
+    }
+
+    /// One of a set where one is active. VoiceOver reads it as a radio button, with its state.
+    /// The accessibility element of a button is its cell, so the values go there.
+    private func makeChoice(_ button: NSButton, name: String) {
+        button.toolTip = name
+        button.cell?.setAccessibilityLabel(name)
+        button.cell?.setAccessibilityRole(.radioButton)
     }
 
     private func makeColorButton(color: NSColor, x: CGFloat) -> NSButton {
@@ -362,9 +383,9 @@ public class AnnotationWindow: NSWindow {
 
     @objc private func handleCopy() {
         guard let image = annotationView.exportImage() else { return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.writeObjects([image])
+        pasteboard.clearContents()
+        guard pasteboard.writeObjects([image]) else { return }
+        annotationView.markSaved(annotationView.revision)
 
         // Green flash feedback like CleanShot
         if let content = contentView {
@@ -382,21 +403,33 @@ public class AnnotationWindow: NSWindow {
     }
 
     @objc private func saveAnnotatedImage() {
-        guard let image = annotationView.exportImage() else { return }
+        // The menu shortcut also arrives from the save sheet. A second sheet would
+        // queue behind the first and open after it.
+        guard attachedSheet == nil, let image = annotationView.exportImage() else { return }
+        let exported = annotationView.revision
 
+        chooseSaveURL { [weak self] url in
+            guard let url else { return }
+            do {
+                try writePNG(image, to: url)
+                self?.annotationView.markSaved(exported)
+            } catch {
+                self?.presentSaveError(error)
+            }
+        }
+    }
+
+    /// Calls `completion` with nil when the user cancels.
+    private func runSavePanel(_ completion: @escaping (URL?) -> Void) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = screenshotFilename()
         panel.canCreateDirectories = true
 
         panel.beginSheetModal(for: self) { response in
-            guard response == .OK, let url = panel.url,
-                  let png = image.pngData() else { return }
-            do {
-                try png.write(to: url)
-            } catch {
-                print("Save failed: \(error.localizedDescription)")
-            }
+            // An error alert cannot open while the save sheet is still attached.
+            panel.orderOut(nil)
+            completion(response == .OK ? panel.url : nil)
         }
     }
 
@@ -414,6 +447,7 @@ public class AnnotationWindow: NSWindow {
 
     private func updateToolSelection() {
         for (tool, btn) in toolButtons {
+            btn.cell?.setAccessibilityValue(NSNumber(value: tool == annotationView.activeTool))
             if tool == annotationView.activeTool {
                 btn.layer?.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
                 btn.contentTintColor = .white
@@ -429,13 +463,19 @@ public class AnnotationWindow: NSWindow {
         for (idx, btn) in colorButtons {
             let isSelected = (idx == selectedIdx)
             btn.layer?.borderWidth = isSelected ? 2 : 0
-            btn.layer?.borderColor = NSColor.white.cgColor
+            // A white ring does not show on the white swatch.
+            let ring = defaultColors[idx] == NSColor.white
+                ? NSColor(red: 0.29, green: 0.62, blue: 1.0, alpha: 1)
+                : .white
+            btn.layer?.borderColor = ring.cgColor
+            btn.cell?.setAccessibilityValue(NSNumber(value: isSelected))
         }
     }
 
     private func updateStrokeSelection() {
         for (width, btn) in strokeButtons {
             let isSelected = width == annotationView.activeStrokeWidth
+            btn.cell?.setAccessibilityValue(NSNumber(value: isSelected))
             btn.layer?.backgroundColor = isSelected
                 ? NSColor(white: 1, alpha: 0.12).cgColor
                 : nil

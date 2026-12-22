@@ -5,10 +5,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var hotkeyManager: HotkeyManager!
     private let captureManager = ScreenCaptureManager()
     private var isCapturePending = false
-    private var editorWindow: AnnotationWindow?
+    private(set) var editorWindow: AnnotationWindow?
     private var selectionWindow: SelectionWindow?
     private var overlayWindow: QuickOverlayWindow?
     private var overlayAutoCloseWork: DispatchWorkItem?
+    private var isOverlayHeld = false
+    var overlayLifetime: TimeInterval = 5
 
     // What the capture flow takes from the system. Tests replace these.
     var hasScreenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
@@ -16,6 +18,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     lazy var presentPermissionAlert: () -> Void = { [unowned self] in promptScreenRecording() }
     lazy var grabScreen: (NSScreen) -> NSImage? = captureManager.captureScreen
     var presentSelection: (SelectionWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+    /// True if the user chose to discard.
+    lazy var confirmDiscard: (_ title: String, _ message: String) -> Bool = { [unowned self] in
+        runDiscardAlert(title: $0, message: $1)
+    }
+    var desktopFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+    lazy var presentSaveError: (Error) -> Void = { [unowned self] in runSaveFailureAlert($0) }
 
     public override init() {
         super.init()
@@ -23,6 +31,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         DragFiles.sweep(DragFiles.folder)
+        NSApp.mainMenu = MainMenu.build()
         hotkeyManager = HotkeyManager()
 
         statusBar = StatusBarController(
@@ -224,17 +233,16 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.dismissOverlay()
             },
             onAnnotate: { [weak self] in
-                self?.openEditor(with: image)
-                self?.dismissOverlay()
+                self?.annotate(image)
             },
             onSave: { [weak self] in
                 self?.quickSaveToDesktop(image: image)
-                self?.dismissOverlay()
             },
             onClose: { [weak self] in
                 self?.dismissOverlay()
             }
         )
+        isOverlayHeld = false
         overlayWindow?.onHoverChanged = { [weak self] hovering in
             self?.handleOverlayHover(hovering: hovering)
         }
@@ -246,11 +254,26 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func scheduleOverlayAutoClose() {
         overlayAutoCloseWork?.cancel()
+        guard !isOverlayHeld else { return }
         let work = DispatchWorkItem { [weak self] in
             self?.dismissOverlay()
         }
         overlayAutoCloseWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + overlayLifetime, execute: work)
+    }
+
+    /// After an alert about this capture, the thumbnail stays until the user acts on it.
+    private func holdOverlay() {
+        isOverlayHeld = true
+        overlayAutoCloseWork?.cancel()
+        overlayAutoCloseWork = nil
+    }
+
+    private func annotate(_ image: NSImage) {
+        let overlay = overlayWindow
+        // An alert can let a newer capture replace the thumbnail. That one must stay.
+        guard openEditor(with: image), overlayWindow === overlay else { return }
+        dismissOverlay()
     }
 
     private func handleOverlayHover(hovering: Bool) {
@@ -274,24 +297,16 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Editor
 
-    private func openEditor(with image: NSImage) {
-        if let existing = editorWindow, existing.isVisible {
+    /// False if the user kept the current editor, so the new capture is not in use.
+    private func openEditor(with image: NSImage) -> Bool {
+        // A minimized editor is not visible, but it can still hold unsaved work.
+        if let existing = editorWindow {
             if existing.hasUnsavedAnnotations {
-                NSApp.setActivationPolicy(.regular)
-                NSApp.activate(ignoringOtherApps: true)
-
-                let alert = NSAlert()
-                alert.messageText = "Discard annotations?"
-                alert.informativeText = "The current editor has unsaved annotations. Opening a new capture will discard them."
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: "Discard")
-                alert.addButton(withTitle: "Cancel")
-                let response = alert.runModal()
-                NSApp.setActivationPolicy(.accessory)
-
-                if response != .alertFirstButtonReturn {
+                // Before the alert, so that the timer cannot run while it is open.
+                holdOverlay()
+                guard askToDiscard("Opening a new capture will discard them.") else {
                     existing.makeKeyAndOrderFront(nil)
-                    return
+                    return false
                 }
             }
             existing.close()
@@ -301,6 +316,62 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editorWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        return true
+    }
+
+    // MARK: - Unsaved Work
+
+    private var isAskingToDiscard = false
+
+    /// A second request while the alert is open is refused, so the user is asked once.
+    private func askToDiscard(_ consequence: String) -> Bool {
+        askToDiscard(title: "Discard annotations?", "The editor has unsaved annotations. \(consequence)")
+    }
+
+    private func askToDiscard(title: String, _ message: String) -> Bool {
+        guard !isAskingToDiscard else { return false }
+        isAskingToDiscard = true
+        defer { isAskingToDiscard = false }
+        return confirmDiscard(title, message)
+    }
+
+    private func runDiscardAlert(title: String, message: String) -> Bool {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Discard").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        let response = alert.runModal()
+
+        NSApp.setActivationPolicy(.accessory)
+        return response == .alertFirstButtonReturn
+    }
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let editor = sender as? AnnotationWindow, editor.hasUnsavedAnnotations else { return true }
+        return askToDiscard("Closing the editor will discard them.")
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let annotated = editorWindow?.hasUnsavedAnnotations == true
+        // A held thumbnail is a capture that the app promised to keep.
+        let held = isOverlayHeld && overlayWindow != nil
+        switch (annotated, held) {
+        case (false, false):
+            return .terminateNow
+        case (true, false):
+            return askToDiscard("Quitting will discard them.") ? .terminateNow : .terminateCancel
+        case (false, true):
+            return askToDiscard(title: "Discard the screenshot?", "The screenshot in the thumbnail is not saved.")
+                ? .terminateNow : .terminateCancel
+        case (true, true):
+            return askToDiscard("Quitting will discard them and the screenshot in the thumbnail.")
+                ? .terminateNow : .terminateCancel
+        }
     }
 
     // Release the editor window (and its potentially-large screenshot) as soon
@@ -319,20 +390,26 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects([image])
-        statusBar.flashCopied()
+        statusBar?.flashCopied()
     }
 
     private func quickSaveToDesktop(image: NSImage) {
-        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
-        let url = desktop.appendingPathComponent(screenshotFilename())
-
-        guard let png = image.pngData() else { return }
         do {
-            try png.write(to: url)
-            statusBar.flashSaved()
+            try writePNG(image, to: desktopFolder.appendingPathComponent(screenshotFilename()))
+            statusBar?.flashSaved()
+            dismissOverlay()
         } catch {
-            print("Save failed: \(error.localizedDescription)")
+            // The thumbnail holds the only copy of the capture.
+            holdOverlay()
+            presentSaveError(error)
         }
+    }
+
+    private func runSaveFailureAlert(_ error: Error) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        saveFailureAlert(error).runModal()
+        NSApp.setActivationPolicy(.accessory)
     }
 }
 
@@ -343,6 +420,23 @@ func screenshotFilename(for date: Date = Date(), formatter: DateFormatter = Date
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
     return "LocalShot \(formatter.string(from: date)).png"
+}
+
+private struct EncodingFailure: LocalizedError {
+    var errorDescription: String? { "The image could not be encoded as PNG." }
+}
+
+func writePNG(_ image: NSImage, to url: URL) throws {
+    guard let png = image.pngData() else { throw EncodingFailure() }
+    try png.write(to: url)
+}
+
+func saveFailureAlert(_ error: Error) -> NSAlert {
+    let alert = NSAlert()
+    alert.messageText = "LocalShot could not save the screenshot"
+    alert.informativeText = error.localizedDescription
+    alert.alertStyle = .warning
+    return alert
 }
 
 extension NSImage {

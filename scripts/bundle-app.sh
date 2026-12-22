@@ -85,8 +85,6 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>NSSupportsSuddenTermination</key>
-    <true/>
 </dict>
 </plist>
 PLIST
