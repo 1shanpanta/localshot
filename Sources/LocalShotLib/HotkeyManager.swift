@@ -131,11 +131,12 @@ public class HotkeyManager: NSObject {
         unregisters = []
     }
 
-    private static func registerCarbonHotkey(keyCode: UInt32, id: UInt32) -> (() -> Void)? {
+    static func registerCarbonHotkey(keyCode: UInt32, id: UInt32) -> (() -> Void)? {
         var hotKey: EventHotKeyRef?
+        // Without the exclusive option, macOS reports success for a shortcut that another app holds.
         let status = RegisterEventHotKey(
             keyCode, UInt32(cmdKey | shiftKey), EventHotKeyID(signature: signature, id: id),
-            GetEventDispatcherTarget(), 0, &hotKey)
+            GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &hotKey)
         guard status == noErr, let hotKey else { return nil }
         return { UnregisterEventHotKey(hotKey) }
     }
