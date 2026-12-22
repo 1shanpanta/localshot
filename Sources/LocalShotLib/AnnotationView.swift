@@ -405,7 +405,12 @@ public class AnnotationView: NSView, BlurImageProvider {
         field.isBordered = true
         field.focusRingType = .none
         field.isEditable = true
-        field.placeholderString = "Type here..."
+        // The field sits on the screenshot, where the system placeholder color of dark
+        // mode does not show on a light image.
+        field.placeholderAttributedString = NSAttributedString(
+            string: "Type here...",
+            attributes: [.font: NSFont.systemFont(ofSize: activeFontSize, weight: .bold),
+                         .foregroundColor: activeColor.withAlphaComponent(0.5)])
         field.target = self
         field.action = #selector(textFieldDone(_:))
         field.cell?.sendsActionOnEndEditing = true
