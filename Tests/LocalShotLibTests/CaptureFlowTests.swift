@@ -71,6 +71,33 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertEqual(thumbnailsAtGrab, [0, 0, 0])
     }
 
+    func testEachAttemptWithoutPermissionShowsOneAlert() {
+        var alerts = 0
+        var queueDrainedDuringAlert = false
+        app.hasScreenAccess = { false }
+        app.requestScreenAccess = {}
+        app.presentPermissionAlert = { [unowned self] in
+            alerts += 1
+            guard alerts == 1 else { return }
+            // A press while the alert is open: it must run now and be dropped.
+            DispatchQueue.main.async {
+                queueDrainedDuringAlert = true
+                self.app.captureFullScreen()
+            }
+            wait()
+        }
+        app.captureFullScreen()
+        wait()
+        wait()
+        XCTAssertTrue(queueDrainedDuringAlert)
+        XCTAssertEqual(alerts, 1)
+
+        app.captureArea()
+        wait()
+        XCTAssertEqual(alerts, 2)
+        XCTAssertEqual(grabs, 0)
+    }
+
     func testNoCaptureWhileAnAlertIsOpen() {
         let alert = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
