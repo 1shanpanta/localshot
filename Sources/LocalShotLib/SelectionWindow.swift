@@ -108,9 +108,10 @@ private class SelectionView: NSView {
             ctx.stroke(selRect)
 
             // Dimension label
-            let w = Int(selRect.width * (screenshot.size.width / bounds.width))
-            let h = Int(selRect.height * (screenshot.size.height / bounds.height))
-            drawDimensionLabel(ctx: ctx, text: "\(w) x \(h)", at: selRect)
+            if let cgImage = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                let crop = pixelCropRect(for: selRect, in: cgImage)
+                drawDimensionLabel(ctx: ctx, text: "\(Int(crop.width)) x \(Int(crop.height))", at: selRect)
+            }
         }
 
         // Crosshair lines (when not dragging)
@@ -218,28 +219,31 @@ private class SelectionView: NSView {
         }
 
         // Crop the screenshot to the selected area
-        let scaleX = screenshot.size.width / bounds.width
-        let scaleY = screenshot.size.height / bounds.height
-
-        let flippedY = screenshot.size.height - (selRect.maxY * scaleY)
-        var cropRect = NSRect(
-            x: selRect.origin.x * scaleX,
-            y: flippedY,
-            width: selRect.width * scaleX,
-            height: selRect.height * scaleY
-        )
-
         guard let cgImage = screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-
-        // Clamp to image bounds so edge-of-screen selections don't silently
-        // return nil from cgImage.cropping(to:).
-        let imageBounds = NSRect(x: 0, y: 0, width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
-        cropRect = cropRect.intersection(imageBounds)
+        let cropRect = pixelCropRect(for: selRect, in: cgImage)
         guard cropRect.width > 0, cropRect.height > 0,
               let cropped = cgImage.cropping(to: cropRect) else { return }
 
-        let croppedImage = NSImage(cgImage: cropped, size: cropRect.size)
-        onSelected(croppedImage)
+        // The size is in points at the capture's scale, and matches the whole pixels cropped.
+        let size = NSSize(
+            width: CGFloat(cropped.width) * bounds.width / CGFloat(cgImage.width),
+            height: CGFloat(cropped.height) * bounds.height / CGFloat(cgImage.height)
+        )
+        onSelected(NSImage(cgImage: cropped, size: size))
+    }
+
+    /// The whole pixels under a selection in view points, with the top-left origin of CGImage.
+    private func pixelCropRect(for selection: NSRect, in cgImage: CGImage) -> CGRect {
+        let scaleX = CGFloat(cgImage.width) / bounds.width
+        let scaleY = CGFloat(cgImage.height) / bounds.height
+        let rect = CGRect(
+            x: selection.minX * scaleX,
+            y: CGFloat(cgImage.height) - selection.maxY * scaleY,
+            width: selection.width * scaleX,
+            height: selection.height * scaleY
+        )
+        // Clamp so an edge-of-screen selection doesn't make cropping(to:) return nil.
+        return rect.integral.intersection(CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
     }
 
     override func mouseMoved(with event: NSEvent) {

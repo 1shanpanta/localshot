@@ -4,9 +4,11 @@ import AppKit
 public class AnnotationWindow: NSWindow {
     private let annotationView: AnnotationView
 
-    /// True if the editor canvas has any annotations the user drew.
+    /// True if the user drew an annotation or has text in the open field.
     /// AppDelegate checks this before silently replacing a visible editor.
-    public var hasUnsavedAnnotations: Bool { !annotationView.annotations.isEmpty }
+    public var hasUnsavedAnnotations: Bool {
+        !annotationView.annotations.isEmpty || annotationView.hasPendingText
+    }
 
     private var toolButtons: [AnnotationToolType: NSButton] = [:]
     // Keyed by index into defaultColors, not NSColor — NSColor equality across
