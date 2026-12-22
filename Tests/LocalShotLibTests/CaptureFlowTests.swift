@@ -56,6 +56,21 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertEqual(selections.count, 2)
     }
 
+    func testThumbnailIsGoneWhenTheNextCaptureReadsTheScreen() {
+        var thumbnailsAtGrab: [Int] = []
+        app.grabScreen = { [unowned self] _ in
+            thumbnailsAtGrab.append(NSApp.windows.filter { $0 is QuickOverlayWindow && $0.isVisible }.count)
+            return image
+        }
+        app.captureFullScreen()
+        wait()
+        app.captureFullScreen()
+        wait()
+        app.captureArea()
+        wait()
+        XCTAssertEqual(thumbnailsAtGrab, [0, 0, 0])
+    }
+
     func testNoCaptureWhileAnAlertIsOpen() {
         let alert = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
