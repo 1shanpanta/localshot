@@ -241,8 +241,22 @@ public class AnnotationView: NSView, BlurImageProvider {
         didEdit()
     }
 
+    /// Counts the edits, so that a save can tell which state it wrote.
+    private(set) var revision = 0
+    private var savedRevision = 0
+
+    /// An empty canvas has nothing to lose, also after an undo or a clear.
+    var hasUnsavedChanges: Bool {
+        hasPendingText || (revision != savedRevision && !annotations.isEmpty)
+    }
+
+    func markSaved(_ revision: Int) {
+        savedRevision = revision
+    }
+
     /// Every change to the annotations ends here, undo included.
     private func didEdit() {
+        revision += 1
         needsDisplay = true
         onAnnotationsChanged?()
     }

@@ -5,7 +5,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var hotkeyManager: HotkeyManager!
     private let captureManager = ScreenCaptureManager()
     private var isCapturePending = false
-    private var editorWindow: AnnotationWindow?
+    private(set) var editorWindow: AnnotationWindow?
     private var selectionWindow: SelectionWindow?
     private var overlayWindow: QuickOverlayWindow?
     private var overlayAutoCloseWork: DispatchWorkItem?
@@ -16,6 +16,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     lazy var presentPermissionAlert: () -> Void = { [unowned self] in promptScreenRecording() }
     lazy var grabScreen: (NSScreen) -> NSImage? = captureManager.captureScreen
     var presentSelection: (SelectionWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+    /// True if the user chose to discard.
+    lazy var confirmDiscard: (_ title: String, _ message: String) -> Bool = { [unowned self] in
+        runDiscardAlert(title: $0, message: $1)
+    }
 
     public override init() {
         super.init()
@@ -275,24 +279,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Editor
 
     private func openEditor(with image: NSImage) {
-        if let existing = editorWindow, existing.isVisible {
-            if existing.hasUnsavedAnnotations {
-                NSApp.setActivationPolicy(.regular)
-                NSApp.activate(ignoringOtherApps: true)
-
-                let alert = NSAlert()
-                alert.messageText = "Discard annotations?"
-                alert.informativeText = "The current editor has unsaved annotations. Opening a new capture will discard them."
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: "Discard")
-                alert.addButton(withTitle: "Cancel")
-                let response = alert.runModal()
-                NSApp.setActivationPolicy(.accessory)
-
-                if response != .alertFirstButtonReturn {
-                    existing.makeKeyAndOrderFront(nil)
-                    return
-                }
+        // A minimized editor is not visible, but it can still hold unsaved work.
+        if let existing = editorWindow {
+            if existing.hasUnsavedAnnotations,
+               !askToDiscard("Opening a new capture will discard them.") {
+                existing.makeKeyAndOrderFront(nil)
+                return
             }
             existing.close()
         }
@@ -301,6 +293,44 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editorWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - Unsaved Work
+
+    private var isAskingToDiscard = false
+
+    /// A second request while the alert is open is refused, so the user is asked once.
+    private func askToDiscard(_ consequence: String) -> Bool {
+        guard !isAskingToDiscard else { return false }
+        isAskingToDiscard = true
+        defer { isAskingToDiscard = false }
+        return confirmDiscard("Discard annotations?", "The editor has unsaved annotations. \(consequence)")
+    }
+
+    private func runDiscardAlert(title: String, message: String) -> Bool {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Discard").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        let response = alert.runModal()
+
+        NSApp.setActivationPolicy(.accessory)
+        return response == .alertFirstButtonReturn
+    }
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let editor = sender as? AnnotationWindow, editor.hasUnsavedAnnotations else { return true }
+        return askToDiscard("Closing the editor will discard them.")
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard editorWindow?.hasUnsavedAnnotations == true else { return .terminateNow }
+        return askToDiscard("Quitting will discard them.") ? .terminateNow : .terminateCancel
     }
 
     // Release the editor window (and its potentially-large screenshot) as soon

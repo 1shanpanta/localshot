@@ -55,8 +55,6 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
     <string>LocalShot needs screen recording permission to capture screenshots.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>NSSupportsSuddenTermination</key>
-    <true/>
 </dict>
 </plist>
 PLIST
