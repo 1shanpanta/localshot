@@ -55,6 +55,8 @@ public class AnnotationWindow: NSWindow {
             defer: false
         )
 
+        // AppDelegate owns this window, so AppKit must not release it on close.
+        self.isReleasedWhenClosed = false
         self.title = "LocalShot"
         self.backgroundColor = NSColor(white: 0.1, alpha: 1)
         self.titlebarAppearsTransparent = true
