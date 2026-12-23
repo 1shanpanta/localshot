@@ -22,9 +22,17 @@ Built with Swift + AppKit. No Electron, no WebViews. Menu bar app, no Dock icon,
 
 ## Install
 
-LocalShot needs a Mac with Apple silicon, macOS 13 or later, and Xcode or its Command Line Tools.
+LocalShot needs a Mac with Apple silicon and macOS 13 or later.
 
-Download or clone the repository. Then run this in its folder:
+1. Download the DMG from the [latest release](https://github.com/1shanpanta/localshot/releases/latest).
+2. Open the DMG and drag LocalShot to the Applications folder.
+3. Open LocalShot. Its icon is in the menu bar.
+
+The app is signed with a Developer ID and notarized by Apple.
+
+### Install from source
+
+You need Xcode or its Command Line Tools. Download or clone the repository. Then run this in its folder:
 
 ```bash
 swift build -c release &&
